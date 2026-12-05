@@ -22,6 +22,259 @@ type RiskEvalResponse struct {
 	Reason   string `json:"reason"`
 }
 
+const demoUIHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseLedger — Microservices Playground</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #182028;
+      --border: #2b3744;
+      --text: #e6edf3;
+      --muted: #9aa7b5;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 920px;
+      margin: 36px auto;
+      padding: 0 20px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .topo {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .node {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .node-title { font-weight: 600; font-size: 0.95rem; }
+    .node-meta { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
+    .badge {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.15);
+      color: #93c5fd;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .grid-form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #10161c;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--accent);
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: #263240; color: var(--text); border: 1px solid var(--border); }
+    button.secondary:hover { background: #303f50; }
+    .meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 8px;
+      background: #0b0f13;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 0.86rem;
+    }
+    .status-ok { color: var(--ok); font-weight: 700; }
+    .status-warn { color: var(--warn); font-weight: 700; }
+    .status-err { color: var(--err); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>PulseLedger Playground</h1>
+        <div class="subtitle">Interactive test console for Go Microservices: Risk Evaluation &amp; Idempotent Ledger</div>
+      </div>
+    </div>
+
+    <div class="topo">
+      <div class="node">
+        <div class="node-title">1. api-gateway (:8080)</div>
+        <div class="node-meta">Entry point, X-Request-ID, 2s timeout</div>
+        <span class="badge">Orchestrator</span>
+      </div>
+      <div class="node">
+        <div class="node-title">2. risk-service (:8081)</div>
+        <div class="node-meta">Threshold check (max 1,000,000)</div>
+        <span class="badge">Policy Guard</span>
+      </div>
+      <div class="node">
+        <div class="node-title">3. ledger-service (:8082)</div>
+        <div class="node-meta">Idempotency key + SQLite persistence</div>
+        <span class="badge">State &amp; Audit</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="grid-form">
+        <div>
+          <label for="idemKey">Idempotency Key</label>
+          <input id="idemKey" type="text" value="tx-demo-001" />
+        </div>
+        <div>
+          <label for="accountId">Account ID</label>
+          <input id="accountId" type="text" value="acc-101" />
+        </div>
+        <div>
+          <label for="amount">Amount</label>
+          <input id="amount" type="number" value="250000" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="button" onclick="sendTransfer()">Send Transfer</button>
+        <button type="button" class="secondary" onclick="presetValid()">Preset: Valid (250,000)</button>
+        <button type="button" class="secondary" onclick="presetHighRisk()">Preset: High Risk (5,000,000)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="meta-bar">
+        <div>HTTP Status: <span id="httpStatus">-</span></div>
+        <div>Request ID: <span id="reqId">-</span></div>
+      </div>
+      <pre id="responseBox">Click "Send Transfer" to test the microservices flow.</pre>
+    </div>
+  </div>
+
+  <script>
+    function presetValid() {
+      document.getElementById("idemKey").value = "tx-demo-001";
+      document.getElementById("accountId").value = "acc-101";
+      document.getElementById("amount").value = 250000;
+    }
+
+    function presetHighRisk() {
+      document.getElementById("idemKey").value = "tx-risk-" + Date.now();
+      document.getElementById("accountId").value = "acc-101";
+      document.getElementById("amount").value = 5000000;
+    }
+
+    async function sendTransfer() {
+      const payload = {
+        idempotency_key: document.getElementById("idemKey").value.trim(),
+        account_id: document.getElementById("accountId").value.trim(),
+        amount: Number(document.getElementById("amount").value)
+      };
+
+      const statusEl = document.getElementById("httpStatus");
+      const reqIdEl = document.getElementById("reqId");
+      const boxEl = document.getElementById("responseBox");
+
+      statusEl.className = "";
+      statusEl.textContent = "Sending...";
+
+      try {
+        const res = await fetch("/v1/transfers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const reqId = res.headers.get("X-Request-Id") || "-";
+        const text = await res.text();
+
+        reqIdEl.textContent = reqId;
+        statusEl.textContent = res.status + " " + res.statusText;
+        if (res.status >= 200 && res.status < 300) {
+          statusEl.className = "status-ok";
+        } else if (res.status === 422) {
+          statusEl.className = "status-warn";
+        } else {
+          statusEl.className = "status-err";
+        }
+
+        try {
+          boxEl.textContent = JSON.stringify(JSON.parse(text), null, 2);
+        } catch {
+          boxEl.textContent = text;
+        }
+      } catch (err) {
+        statusEl.className = "status-err";
+        statusEl.textContent = "Network Error";
+        boxEl.textContent = String(err);
+      }
+    }
+  </script>
+</body>
+</html>`
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
@@ -33,6 +286,11 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(demoUIHTML))
+	})
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{

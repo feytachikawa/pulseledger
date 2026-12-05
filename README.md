@@ -1,13 +1,16 @@
 # PulseLedger — Go Microservices (Risk Evaluation & Idempotent Ledger)
 
-**PulseLedger** is a lightweight, zero-cost distributed microservice prototype built with **Go** (`net/http`, `log/slog`, `context`) and **SQLite** (`modernc.org/sqlite`). It demonstrates synchronous service orchestration, automated risk threshold evaluation, and **idempotent transaction persistence** to prevent duplicate ledger entries during retries.
+**PulseLedger** is a zero-cost, self-contained **Go microservices** system designed to demonstrate practical distributed-backend engineering: synchronous orchestration, automated risk threshold evaluation, correlation tracking (`X-Request-ID`), and **idempotent ledger persistence** backed by SQLite (`modernc.org/sqlite`).
 
-## Architecture Overview
+## Why This Architecture Matters
+
+In financial and transactional systems, network retries or duplicate client submissions can cause double charges or inconsistent state, while unguarded high-value transfers expose services to risk. **PulseLedger** separates policy evaluation (`risk-service`) from durable ledger recording (`ledger-service`) behind an orchestrating gateway (`api-gateway`).
 
 ```text
-Client
-  │
-  ▼  POST /v1/transfers
-api-gateway (:8080)       ── injects X-Request-ID, enforces client timeout (2s)
-  ├──▶ risk-service (:8081)    ── evaluates transaction amount against risk threshold
-  └──▶ ledger-service (:8082)  ── enforces idempotency_key & persists to SQLite
+Browser / Client
+       │
+       ├──▶ GET  /              ── Interactive Web Playground
+       ▼ POST /v1/transfers
+api-gateway (:8080)            ── Injects X-Request-ID, enforces 2s timeout
+  ├──▶ risk-service (:8081)    ── Evaluates transaction amount threshold
+  └──▶ ledger-service (:8082)  ── Enforces idempotency_key & writes SQLite
