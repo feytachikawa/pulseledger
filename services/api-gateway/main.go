@@ -14,6 +14,26 @@ import (
 	"time"
 )
 
+const (
+	serviceVersion = "0.2.0"
+	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
+)
+
+type ReleaseEntry struct {
+	Version string   `json:"version"`
+	Type    string   `json:"type"`
+	Summary string   `json:"summary"`
+	Changes []string `json:"changes"`
+}
+
+type VersionInfoResponse struct {
+	Service        string         `json:"service"`
+	Version        string         `json:"version"`
+	VersioningSpec string         `json:"versioning_spec"`
+	LatestRelease  ReleaseEntry   `json:"latest_release"`
+	Releases       []ReleaseEntry `json:"releases"`
+}
+
 type TransferRequest struct {
 	IdempotencyKey string  `json:"idempotency_key"`
 	AccountID      string  `json:"account_id"`
@@ -23,6 +43,32 @@ type TransferRequest struct {
 type RiskEvalResponse struct {
 	Approved bool   `json:"approved"`
 	Reason   string `json:"reason"`
+}
+
+func buildReleaseHistory() []ReleaseEntry {
+	return []ReleaseEntry{
+		{
+			Version: "v0.2.0",
+			Type:    "MINOR (Backward-Compatible Feature & Hardening)",
+			Summary: "Interactive Web Playground, ledger read endpoints, graceful shutdown, and integration tests.",
+			Changes: []string{
+				"Added interactive browser UI at GET / with one-click presets and ledger inspection.",
+				"Added GET /v1/entries and GET /v1/entries/{idempotency_key} for transaction auditing.",
+				"Implemented graceful shutdown using signal.NotifyContext and http.Server.Shutdown.",
+				"Added automated integration tests in integration_test.go using temporary SQLite databases.",
+			},
+		},
+		{
+			Version: "v0.1.0",
+			Type:    "INITIAL RELEASE",
+			Summary: "Core three-service architecture with idempotent persistence and automated risk check.",
+			Changes: []string{
+				"Built api-gateway (:8080) with X-Request-ID correlation header and 2s downstream timeout.",
+				"Built risk-service (:8081) to evaluate transfer amounts against automated risk thresholds.",
+				"Built ledger-service (:8082) backed by SQLite with idempotency_key deduplication.",
+			},
+		},
+	}
 }
 
 const demoUIHTML = `<!DOCTYPE html>
@@ -53,8 +99,8 @@ const demoUIHTML = `<!DOCTYPE html>
       line-height: 1.5;
     }
     .container {
-      max-width: 920px;
-      margin: 36px auto;
+      max-width: 960px;
+      margin: 32px auto;
       padding: 0 20px;
     }
     .header {
@@ -62,16 +108,34 @@ const demoUIHTML = `<!DOCTYPE html>
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
-      margin-bottom: 24px;
+      gap: 14px;
+      margin-bottom: 22px;
     }
     h1 { margin: 0; font-size: 1.5rem; }
     .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
+    .version-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+    }
+    .version-tag {
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
     .topo {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
     }
     .node {
       background: var(--panel);
@@ -97,6 +161,27 @@ const demoUIHTML = `<!DOCTYPE html>
       padding: 20px;
       margin-bottom: 20px;
     }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title { margin: 0; font-size: 1.05rem; }
+    .semver-note {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-bottom: 14px;
+    }
+    .change-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    .change-list li { margin-bottom: 6px; }
     .grid-form {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -163,14 +248,19 @@ const demoUIHTML = `<!DOCTYPE html>
     <div class="header">
       <div>
         <h1>PulseLedger Playground</h1>
-        <div class="subtitle">Interactive test console for Go Microservices: Risk Evaluation &amp; Idempotent Ledger</div>
+        <div class="subtitle">Interactive test console &amp; release telemetry for Go Microservices</div>
+      </div>
+      <div class="version-pill">
+        <span>Release</span>
+        <span class="version-tag" id="headerVersion">v0.2.0</span>
+        <span style="color: var(--muted);">SemVer</span>
       </div>
     </div>
 
     <div class="topo">
       <div class="node">
         <div class="node-title">1. api-gateway (:8080)</div>
-        <div class="node-meta">Entry point, X-Request-ID, 2s timeout</div>
+        <div class="node-meta">Entry point, X-Request-ID, 2s timeout, /v1/version</div>
         <span class="badge">Orchestrator</span>
       </div>
       <div class="node">
@@ -186,6 +276,29 @@ const demoUIHTML = `<!DOCTYPE html>
     </div>
 
     <div class="card">
+      <div class="card-header">
+        <h2 class="card-title" id="releaseTitle">Latest Release: v0.2.0</h2>
+        <span class="badge" id="releaseType">MINOR (Backward-Compatible Feature &amp; Hardening)</span>
+      </div>
+      <div class="semver-note" id="semverRule">
+        Versioning rule (MAJOR.MINOR.PATCH): MAJOR = breaking change, MINOR = backward-compatible feature, PATCH = bug fix or operational hardening.
+      </div>
+      <div id="releaseSummary" style="font-weight: 600; margin-bottom: 6px;">
+        Interactive Web Playground, ledger read endpoints, graceful shutdown, and integration tests.
+      </div>
+      <ul class="change-list" id="releaseChanges">
+        <li>Added interactive browser UI at GET / with one-click presets and ledger inspection.</li>
+        <li>Added GET /v1/entries and GET /v1/entries/{idempotency_key} for transaction auditing.</li>
+        <li>Implemented graceful shutdown using signal.NotifyContext and http.Server.Shutdown.</li>
+        <li>Added automated integration tests in integration_test.go using temporary SQLite databases.</li>
+      </ul>
+      <div class="actions" style="margin-top: 14px;">
+        <button type="button" class="secondary" onclick="loadVersionInfo()">Inspect /v1/version JSON</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title" style="margin-bottom: 14px;">Transfer &amp; Idempotency Tester</h2>
       <div class="grid-form">
         <div>
           <label for="idemKey">Idempotency Key</label>
@@ -214,7 +327,7 @@ const demoUIHTML = `<!DOCTYPE html>
         <div>HTTP Status: <span id="httpStatus">-</span></div>
         <div>Request ID: <span id="reqId">-</span></div>
       </div>
-      <pre id="responseBox">Click "Send Transfer" to test the microservices flow, or "View Ledger Entries" to inspect persisted records.</pre>
+      <pre id="responseBox">Click "Send Transfer" to test the microservices flow, "View Ledger Entries" to inspect persisted records, or "Inspect /v1/version JSON" for release metadata.</pre>
     </div>
   </div>
 
@@ -251,6 +364,36 @@ const demoUIHTML = `<!DOCTYPE html>
         boxEl.textContent = JSON.stringify(JSON.parse(rawText), null, 2);
       } catch {
         boxEl.textContent = rawText;
+      }
+    }
+
+    async function loadVersionInfo() {
+      const statusEl = document.getElementById("httpStatus");
+      statusEl.className = "";
+      statusEl.textContent = "Loading...";
+
+      try {
+        const res = await fetch("/v1/version");
+        const text = await res.text();
+        const data = JSON.parse(text);
+
+        if (data.latest_release) {
+          document.getElementById("headerVersion").textContent = data.latest_release.version;
+          document.getElementById("releaseTitle").textContent = "Latest Release: " + data.latest_release.version;
+          document.getElementById("releaseType").textContent = data.latest_release.type;
+          document.getElementById("releaseSummary").textContent = data.latest_release.summary;
+
+          const ul = document.getElementById("releaseChanges");
+          ul.innerHTML = "";
+          (data.latest_release.changes || []).forEach(function(item) {
+            const li = document.createElement("li");
+            li.textContent = item;
+            ul.appendChild(li);
+          });
+        }
+        renderResponse(res.status, res.statusText, "version-meta", text);
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err));
       }
     }
 
@@ -292,6 +435,8 @@ const demoUIHTML = `<!DOCTYPE html>
         renderResponse(0, "Network Error", "-", String(err));
       }
     }
+
+    loadVersionInfo();
   </script>
 </body>
 </html>`
@@ -307,6 +452,7 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	releases := buildReleaseHistory()
 
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -317,6 +463,17 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]string{
 			"status":  "ok",
 			"service": "api-gateway",
+			"version": serviceVersion,
+		})
+	})
+
+	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, VersionInfoResponse{
+			Service:        "pulseledger",
+			Version:        serviceVersion,
+			VersioningSpec: versioningSpec,
+			LatestRelease:  releases[0],
+			Releases:       releases,
 		})
 	})
 
@@ -397,7 +554,7 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("starting api-gateway", "addr", srv.Addr)
+		logger.Info("starting api-gateway", "addr", srv.Addr, "version", serviceVersion)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("api-gateway failed", "error", err)
 			stop()
