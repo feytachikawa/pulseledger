@@ -169,8 +169,8 @@ func main() {
 			return
 		}
 		req.AccountID = strings.TrimSpace(req.AccountID)
-		if req.AccountID == "" || req.Amount <= 0 || math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "account_id and positive amount are required"})
+		if req.AccountID == "" || !isValidPositiveAmount(req.Amount) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "account_id and positive finite amount are required"})
 			return
 		}
 
@@ -262,11 +262,13 @@ func main() {
 		})
 	})
 
-	// Menyelesaikan pos kliring 1000 (CASH_CLEARING) ke 1010 (SETTLEMENT_BANK)
 	mux.HandleFunc("POST /v1/clearing/settle", func(w http.ResponseWriter, r *http.Request) {
 		var req SettleClearingRequest
 		if r.Body != nil && r.ContentLength != 0 {
-			_ = json.NewDecoder(r.Body).Decode(&req)
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
+				return
+			}
 		}
 		if math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) || req.Amount < 0 {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "amount cannot be negative"})
@@ -425,7 +427,6 @@ func main() {
 				}
 				row.NormalPosition = true
 			} else {
-				// Posisi saldo berlawanan dari normal side (kontra/abnormal)
 				if row.NormalSide == "CREDIT" {
 					row.DebitBalance = math.Abs(row.ComputedBal)
 				} else {
@@ -734,9 +735,9 @@ func main() {
 		req.IdempotencyKey = strings.TrimSpace(req.IdempotencyKey)
 		req.AccountID = strings.TrimSpace(req.AccountID)
 
-		if req.IdempotencyKey == "" || req.AccountID == "" || req.Amount <= 0 || math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) {
+		if req.IdempotencyKey == "" || req.AccountID == "" || !isValidPositiveAmount(req.Amount) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
-				"error": "idempotency_key, account_id, and positive amount are required",
+				"error": "idempotency_key, account_id, and positive finite amount are required",
 			})
 			return
 		}
@@ -893,13 +894,17 @@ func main() {
 	}
 }
 
+func isValidPositiveAmount(amt float64) bool {
+	return !math.IsNaN(amt) && !math.IsInf(amt, 0) && amt > 0
+}
+
 func validateBalancedJournal(lines []JournalLineDTO) error {
 	if len(lines) < 2 {
 		return errors.New("double-entry journal requires at least two lines")
 	}
 	var sumDebit, sumCredit float64
 	for _, ln := range lines {
-		if ln.Amount <= 0 || math.IsNaN(ln.Amount) || math.IsInf(ln.Amount, 0) {
+		if !isValidPositiveAmount(ln.Amount) {
 			return errors.New("journal line amount must be positive")
 		}
 		switch ln.Side {
@@ -1038,6 +1043,11 @@ func initSchema(db *sql.DB) error {
 	_, _ = db.Exec(`INSERT OR IGNORE INTO account_balances (account_id, account_name, account_type, normal_side, balance, updated_at) VALUES (?, 'CASH_CLEARING', 'ASSET', 'DEBIT', 0, ?)`, clearingAccountID, now)
 	_, _ = db.Exec(`INSERT OR IGNORE INTO account_balances (account_id, account_name, account_type, normal_side, balance, updated_at) VALUES (?, 'SETTLEMENT_BANK', 'ASSET', 'DEBIT', 0, ?)`, settlementBankAccID, now)
 	_, _ = db.Exec(`INSERT OR IGNORE INTO account_balances (account_id, account_name, account_type, normal_side, balance, updated_at) VALUES (?, 'EQUITY_TOPUP', 'EQUITY', 'CREDIT', 0, ?)`, equityTopupAccountID, now)
+
+	// Perbaikan migrasi metadata akun sistem yang sudah ada dari skema lama
+	_, _ = db.Exec(`UPDATE account_balances SET account_name = 'CASH_CLEARING', account_type = 'ASSET', normal_side = 'DEBIT' WHERE account_id = ?`, clearingAccountID)
+	_, _ = db.Exec(`UPDATE account_balances SET account_name = 'SETTLEMENT_BANK', account_type = 'ASSET', normal_side = 'DEBIT' WHERE account_id = ?`, settlementBankAccID)
+	_, _ = db.Exec(`UPDATE account_balances SET account_name = 'EQUITY_TOPUP', account_type = 'EQUITY', normal_side = 'CREDIT' WHERE account_id = ?`, equityTopupAccountID)
 	return nil
 }
 

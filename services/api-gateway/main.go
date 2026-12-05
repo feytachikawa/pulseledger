@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.7.0"
+	serviceVersion = "0.7.1"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -62,6 +62,27 @@ type RiskEvalResponse struct {
 
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
+		{
+			Version: "v0.7.1",
+			TypeID:  "PATCH — Perbaikan Migrasi Akun Ekuitas, Refresh Summary Nyata & Validasi Ketat",
+			TypeEN:  "PATCH — Equity Account Migration Fix, Live Summary Refresh & Strict Validation",
+			ID: LocalizedRelease{
+				Summary: "Memperbaiki tipe akun 3000 (EQUITY_TOPUP) pada database lama, membuat tombol Generate Ulang Summary menarik data terbaru dari server lengkap dengan stempel waktu, serta memperketat validasi input.",
+				Changes: []string{
+					"Memperbaiki migrasi skema agar akun 3000 (EQUITY_TOPUP) selalu bertipe EQUITY (normal CREDIT) dan akun 1000/1010 bertipe ASSET (normal DEBIT).",
+					"Memperbaiki tombol Generate Ulang Summary agar melakukan sinkronisasi data terbaru dan menampilkan waktu pembaruan ringkasan.",
+					"Menambahkan validasi ketat pada payload settlement, nominal positif berhingga (finite), serta urutan tanggal sebelum request dikirim.",
+				},
+			},
+			EN: LocalizedRelease{
+				Summary: "Fixes equity account (3000) type migration on existing databases, makes Regenerate Summary fetch fresh server data with a timestamp, and tightens input validation.",
+				Changes: []string{
+					"Fixed schema migration so account 3000 (EQUITY_TOPUP) is always EQUITY (normal CREDIT) and accounts 1000/1010 are ASSET (normal DEBIT).",
+					"Fixed Regenerate Summary to fetch fresh ledger & trial balance data and display a live refresh timestamp.",
+					"Added strict validation on settlement payloads, finite positive amounts, and date bounds before requests are sent.",
+				},
+			},
+		},
 		{
 			Version: "v0.7.0",
 			TypeID:  "MINOR — Standar Akuntansi Ganda Global, Settlement Kliring & Rekonsiliasi",
@@ -472,6 +493,11 @@ const demoUIHTML = `<!DOCTYPE html>
     .status-ok { color: var(--ok); font-weight: 700; }
     .status-warn { color: var(--warn); font-weight: 700; }
     .status-err { color: var(--err); font-weight: 700; }
+    .summary-meta {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
     .summary-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
@@ -483,6 +509,9 @@ const demoUIHTML = `<!DOCTYPE html>
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 14px;
+    }
+    .summary-box.refreshed {
+      border-color: rgba(34, 197, 94, 0.55);
     }
     .summary-box-title {
       font-size: 0.92rem;
@@ -555,7 +584,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div class="version-pill">
           <span id="versionLabel"></span>
-          <span class="version-tag" id="headerVersion">v0.7.0</span>
+          <span class="version-tag" id="headerVersion">v0.7.1</span>
           <span style="color: var(--muted);">SemVer</span>
         </div>
       </div>
@@ -647,10 +676,11 @@ const demoUIHTML = `<!DOCTYPE html>
         <h2 class="card-title" id="smartSummaryTitle"></h2>
         <div class="actions" style="margin-top: 0;">
           <span class="badge ok" id="smartSummaryBadge"></span>
-          <button type="button" class="action-btn" id="btnGenerateSummary" onclick="generateInteractiveSummary()"></button>
+          <button type="button" class="action-btn" id="btnGenerateSummary" onclick="regenerateSummaryLive()"></button>
         </div>
       </div>
       <div style="color: var(--muted); font-size: 0.86rem;" id="smartSummaryDesc"></div>
+      <div class="summary-meta" id="summaryRefreshMeta"></div>
       <div class="summary-grid" id="smartSummaryCards"></div>
     </div>
 
@@ -786,7 +816,7 @@ const demoUIHTML = `<!DOCTYPE html>
         btnHighRisk: "Terapkan Preset Risiko Tinggi (Konfirmasi)",
         errInvalidAccount: "Account ID wajib diisi dan tidak boleh kosong.",
         errInvalidKey: "Idempotency Key wajib diisi agar transaksi aman dari duplikasi.",
-        errInvalidAmount: "Nominal harus berupa angka lebih besar dari 0.",
+        errInvalidAmount: "Nominal harus berupa angka valid lebih besar dari 0.",
         errDateOrder: "Validasi gagal: Tanggal Mulai (Dari Tanggal) tidak boleh lebih besar dari Tanggal Akhir (Sampai Tanggal).",
         plainResultDefault: "Penjelasan hasil dalam bahasa sederhana akan muncul di sini setelah Anda menjalankan aksi.",
         labelHttpStatus: "Status HTTP:",
@@ -795,6 +825,10 @@ const demoUIHTML = `<!DOCTYPE html>
         smartSummaryBadge: "Auto-Generated Insight",
         btnGenerateSummary: "Generate Ulang Summary",
         smartSummaryDesc: "Ringkasan otomatis atas Neraca Saldo, rekonsiliasi saldo tersimpan vs jurnal, status pos kliring (1000), arus kas (cashflow), dampak, dan opini.",
+        summaryRefreshing: "Menarik data terbaru dari Neraca Saldo, Rekonsiliasi & Buku Besar...",
+        summaryRefreshedAt: function(ts) {
+          return "Terakhir diperbarui dari server pada: " + ts;
+        },
         sumBoxBalanceTitle: "1. Ringkasan Neraca & Rekonsiliasi",
         sumBoxCashflowTitle: "2. Summary Cashflow & Kliring",
         sumBoxImpactTitle: "3. Analisis Dampak & Opini",
@@ -927,7 +961,7 @@ const demoUIHTML = `<!DOCTYPE html>
         btnHighRisk: "Apply High-Risk Preset (Confirm)",
         errInvalidAccount: "Account ID is required and cannot be blank.",
         errInvalidKey: "Idempotency Key is required to prevent duplicate postings.",
-        errInvalidAmount: "Amount must be a positive number greater than 0.",
+        errInvalidAmount: "Amount must be a valid positive number greater than 0.",
         errDateOrder: "Validation error: Start Date (From Date) cannot be later than End Date (To Date).",
         plainResultDefault: "A plain-language summary of the result will appear here after you run an action.",
         labelHttpStatus: "HTTP Status:",
@@ -936,6 +970,10 @@ const demoUIHTML = `<!DOCTYPE html>
         smartSummaryBadge: "Auto-Generated Insight",
         btnGenerateSummary: "Regenerate Summary",
         smartSummaryDesc: "Automated analysis over Trial Balance, stored-vs-ledger reconciliation, clearing account (1000) status, cashflow, impact, and opinion.",
+        summaryRefreshing: "Fetching live Trial Balance, Reconciliation & Ledger Audit data...",
+        summaryRefreshedAt: function(ts) {
+          return "Last refreshed from server at: " + ts;
+        },
         sumBoxBalanceTitle: "1. Trial Balance & Reconciliation",
         sumBoxCashflowTitle: "2. Cashflow & Clearing Status",
         sumBoxImpactTitle: "3. Impact Analysis & Opinion",
@@ -1047,6 +1085,7 @@ const demoUIHTML = `<!DOCTYPE html>
     let cachedVersionPayload = null;
     let cachedTBPayload = null;
     let cachedEntriesPayload = null;
+    let lastSummaryRefreshedAt = "";
     let isBusy = false;
     let idempotencyReplayKey = "tx-idem-demo-001";
 
@@ -1176,12 +1215,12 @@ const demoUIHTML = `<!DOCTYPE html>
       renderReleases();
       if (cachedTBPayload) renderTrialBalance(cachedTBPayload);
       if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
-      generateInteractiveSummary();
+      generateInteractiveSummary(false);
     }
 
     function applyStaticTranslations() {
       const tr = t();
-      document.title = tr.appTitle + " — v0.7.0";
+      document.title = tr.appTitle + " — v0.7.1";
       document.getElementById("appTitle").textContent = tr.appTitle;
       document.getElementById("appSubtitle").textContent = tr.appSubtitle;
       document.getElementById("versionLabel").textContent = tr.versionLabel;
@@ -1256,14 +1295,34 @@ const demoUIHTML = `<!DOCTYPE html>
       }
     }
 
-    function generateInteractiveSummary() {
+    async function regenerateSummaryLive() {
+      const btn = document.getElementById("btnGenerateSummary");
+      const metaEl = document.getElementById("summaryRefreshMeta");
+      btn.disabled = true;
+      metaEl.textContent = t().summaryRefreshing;
+      try {
+        await loadTrialBalance();
+        await loadLedgerEntries(true);
+        lastSummaryRefreshedAt = new Date().toLocaleTimeString(currentLang === "en" ? "en-US" : "id-ID", { hour12: false });
+        generateInteractiveSummary(true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function generateInteractiveSummary(highlightRefresh) {
       const container = document.getElementById("smartSummaryCards");
+      const metaEl = document.getElementById("summaryRefreshMeta");
       const locale = currentLang === "en" ? "en-US" : "id-ID";
       const tb = cachedTBPayload || {
         balanced: true, all_reconciled: true, all_normal_sides: true,
         variance: 0, total_debit: 0, total_credit: 0, accounts: []
       };
       const ent = cachedEntriesPayload || { count: 0, cash_inflow: 0, cash_outflow: 0, net_cashflow: 0, side_filter: "ALL" };
+
+      if (lastSummaryRefreshedAt) {
+        metaEl.textContent = t().summaryRefreshedAt(lastSummaryRefreshedAt);
+      }
 
       const isBalanced = Boolean(tb.balanced);
       const isReconciled = tb.all_reconciled !== undefined ? Boolean(tb.all_reconciled) : true;
@@ -1278,6 +1337,7 @@ const demoUIHTML = `<!DOCTYPE html>
       const clrAcc = (tb.accounts || []).find(function(a) { return a.account_id === "1000"; });
       const walletBal = walletAcc ? Number(walletAcc.balance || 0) : 0;
       const clrBal = clrAcc ? Number(clrAcc.balance || 0) : 0;
+      const boxCls = highlightRefresh ? "summary-box refreshed" : "summary-box";
 
       if (currentLang === "en") {
         let impactText = outflow > inflow
@@ -1286,24 +1346,26 @@ const demoUIHTML = `<!DOCTYPE html>
         let clearingNote = clrBal > 0
           ? "Unsettled clearing (1000) is " + clrBal.toLocaleString(locale) + "; settle to 1010 (SETTLEMENT_BANK) to clear transit funds."
           : "Clearing account (1000) is fully settled (0).";
-        let opinionText = walletBal < 300000
-          ? "Opinion: Wallet reserve (" + walletBal.toLocaleString(locale) + ") is low; top up before large transfers."
-          : "Opinion: Double-entry balance, normal positions, and stored-vs-journal reconciliation are all intact.";
+        let opinionText = !isReconciled
+          ? "Opinion: Stored-vs-ledger reconciliation has a discrepancy on at least one account; verify opening balances or reset test DB."
+          : (walletBal < 300000
+              ? "Opinion: Wallet reserve (" + walletBal.toLocaleString(locale) + ") is low; top up before large transfers."
+              : "Opinion: Double-entry balance, normal positions, and stored-vs-journal reconciliation are all intact.");
 
         container.innerHTML =
-          '<div class="summary-box">' +
+          '<div class="' + boxCls + '">' +
             '<div class="summary-box-title">' + t().sumBoxBalanceTitle + '</div>' +
             '<p>Ledger & TB: <strong>' + (isBalanced ? "BALANCED" : "UNBALANCED") + '</strong> (Variance: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
             '<p>Reconciliation: <strong>' + (isReconciled ? "RECONCILED (100%)" : "DISCREPANCY DETECTED") + '</strong></p>' +
             '<p>Total DEBIT: <strong>' + totalDebit.toLocaleString(locale) + '</strong> | Total CREDIT: <strong>' + totalCredit.toLocaleString(locale) + '</strong></p>' +
           '</div>' +
-          '<div class="summary-box">' +
+          '<div class="' + boxCls + '">' +
             '<div class="summary-box-title">' + t().sumBoxCashflowTitle + '</div>' +
             '<p>Inflow (Top-Up): <strong class="dir-credit">+' + inflow.toLocaleString(locale) + '</strong></p>' +
             '<p>Outflow (Transfer): <strong class="dir-debit">-' + outflow.toLocaleString(locale) + '</strong></p>' +
             '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong> | Clearing (1000): <strong>' + clrBal.toLocaleString(locale) + '</strong></p>' +
           '</div>' +
-          '<div class="summary-box">' +
+          '<div class="' + boxCls + '">' +
             '<div class="summary-box-title">' + t().sumBoxImpactTitle + '</div>' +
             '<p>' + impactText + ' ' + clearingNote + '</p>' +
             '<p>' + opinionText + '</p>' +
@@ -1315,28 +1377,38 @@ const demoUIHTML = `<!DOCTYPE html>
         let clearingNote = clrBal > 0
           ? "Sisa pos kliring (1000) sebesar " + clrBal.toLocaleString(locale) + "; lakukan Settle Clearing (1000 → 1010) agar dana transit terselesaikan."
           : "Pos kliring (1000) sudah terselesaikan penuh (0).";
-        let opinionText = walletBal < 300000
-          ? "Opini: Sisa saldo akun (" + walletBal.toLocaleString(locale) + ") menipis; lakukan top-up sebelum transfer rutin agar tidak terkena INSUFFICIENT_FUNDS."
-          : "Opini: Keseimbangan jurnal ganda, posisi saldo normal, dan rekonsiliasi saldo tersimpan vs jurnal berada dalam kondisi sehat.";
+        let opinionText = !isReconciled
+          ? "Opini: Ada selisih rekonsiliasi antara saldo tersimpan dan mutasi jurnal pada minimal satu akun; periksa data saldo awal atau gunakan database bersih."
+          : (walletBal < 300000
+              ? "Opini: Sisa saldo akun (" + walletBal.toLocaleString(locale) + ") menipis; lakukan top-up sebelum transfer rutin agar tidak terkena INSUFFICIENT_FUNDS."
+              : "Opini: Keseimbangan jurnal ganda, posisi saldo normal, dan rekonsiliasi saldo tersimpan vs jurnal berada dalam kondisi sehat.");
 
         container.innerHTML =
-          '<div class="summary-box">' +
+          '<div class="' + boxCls + '">' +
             '<div class="summary-box-title">' + t().sumBoxBalanceTitle + '</div>' +
             '<p>Neraca & Jurnal: <strong>' + (isBalanced ? "BALANCE (Seimbang)" : "TIDAK BALANCE") + '</strong> (Selisih: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
             '<p>Rekonsiliasi: <strong>' + (isReconciled ? "TEREKONSILIASI (100%)" : "ADA SELISIH") + '</strong></p>' +
             '<p>Total DEBIT: <strong>' + totalDebit.toLocaleString(locale) + '</strong> | Total CREDIT: <strong>' + totalCredit.toLocaleString(locale) + '</strong></p>' +
           '</div>' +
-          '<div class="summary-box">' +
+          '<div class="' + boxCls + '">' +
             '<div class="summary-box-title">' + t().sumBoxCashflowTitle + '</div>' +
             '<p>Kas Masuk (Top-Up): <strong class="dir-credit">+' + inflow.toLocaleString(locale) + '</strong></p>' +
             '<p>Kas Keluar (Transfer): <strong class="dir-debit">-' + outflow.toLocaleString(locale) + '</strong></p>' +
             '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong> | Kliring (1000): <strong>' + clrBal.toLocaleString(locale) + '</strong></p>' +
           '</div>' +
-          '<div class="summary-box">' +
+          '<div class="' + boxCls + '">' +
             '<div class="summary-box-title">' + t().sumBoxImpactTitle + '</div>' +
             '<p>' + impactText + ' ' + clearingNote + '</p>' +
             '<p>' + opinionText + '</p>' +
           '</div>';
+      }
+
+      if (highlightRefresh) {
+        setTimeout(function() {
+          container.querySelectorAll(".summary-box.refreshed").forEach(function(el) {
+            el.classList.remove("refreshed");
+          });
+        }, 900);
       }
     }
 
@@ -1506,7 +1578,8 @@ const demoUIHTML = `<!DOCTYPE html>
     async function refreshAccountingViews() {
       await loadTrialBalance();
       await loadLedgerEntries(true);
-      generateInteractiveSummary();
+      lastSummaryRefreshedAt = new Date().toLocaleTimeString(currentLang === "en" ? "en-US" : "id-ID", { hour12: false });
+      generateInteractiveSummary(false);
     }
 
     async function checkBalance() {
@@ -1644,7 +1717,6 @@ const demoUIHTML = `<!DOCTYPE html>
         if (res.status === 200) {
           cachedTBPayload = parsed;
           renderTrialBalance(parsed);
-          generateInteractiveSummary();
         }
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "trial_balance");
@@ -1725,7 +1797,6 @@ const demoUIHTML = `<!DOCTYPE html>
         if (res.status === 200) {
           cachedEntriesPayload = parsed;
           renderAuditTable(parsed);
-          generateInteractiveSummary();
         }
         renderResponse(res.status, res.statusText, "ledger-audit", text, "entries");
       } catch (err) {
@@ -1883,7 +1954,10 @@ func main() {
 	mux.HandleFunc("POST /v1/clearing/settle", func(w http.ResponseWriter, r *http.Request) {
 		var req SettleClearingRequest
 		if r.Body != nil && r.ContentLength != 0 {
-			_ = json.NewDecoder(r.Body).Decode(&req)
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
+				return
+			}
 		}
 		body, err := json.Marshal(req)
 		if err != nil {
