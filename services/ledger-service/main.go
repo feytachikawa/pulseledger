@@ -57,6 +57,19 @@ type EntryResponse struct {
 	Lines          []JournalLineDTO `json:"lines,omitempty"`
 }
 
+type LedgerLegRow struct {
+	LineID         int64   `json:"line_id"`
+	EntryID        int64   `json:"entry_id"`
+	IdempotencyKey string  `json:"idempotency_key"`
+	EntryType      string  `json:"entry_type"`
+	Side           string  `json:"side"` // DEBIT or CREDIT
+	AccountID      string  `json:"account_id"`
+	AccountName    string  `json:"account_name"`
+	Amount         float64 `json:"amount"`
+	Status         string  `json:"status"`
+	CreatedAt      string  `json:"created_at"`
+}
+
 type AccountResponse struct {
 	AccountID   string  `json:"account_id"`
 	AccountName string  `json:"account_name"`
@@ -113,10 +126,22 @@ func main() {
 			return
 		}
 
-		acc, err := ensureAccount(r.Context(), db, accountID)
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed starting transaction"})
+			return
+		}
+		defer tx.Rollback()
+
+		acc, err := ensureAccountWithOpeningTx(r.Context(), tx, accountID)
 		if err != nil {
 			logger.Error("failed fetching account", "account_id", accountID, "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading account"})
+			return
+		}
+
+		if err := tx.Commit(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed committing account init"})
 			return
 		}
 
@@ -130,7 +155,7 @@ func main() {
 			return
 		}
 		req.AccountID = strings.TrimSpace(req.AccountID)
-		if req.AccountID == "" || req.Amount <= 0 {
+		if req.AccountID == "" || req.Amount <= 0 || math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "account_id and positive amount are required"})
 			return
 		}
@@ -142,12 +167,12 @@ func main() {
 		}
 		defer tx.Rollback()
 
-		acc, err := ensureAccountTx(r.Context(), tx, req.AccountID)
+		acc, err := ensureAccountWithOpeningTx(r.Context(), tx, req.AccountID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading account"})
 			return
 		}
-		eqAcc, err := ensureAccountTx(r.Context(), tx, equityTopupAccountID)
+		eqAcc, err := ensureAccountWithOpeningTx(r.Context(), tx, equityTopupAccountID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading equity account"})
 			return
@@ -196,7 +221,7 @@ func main() {
 		}
 		entryID, _ := res.LastInsertId()
 
-		journalID, err := insertBalancedJournalTx(r.Context(), tx, idemKey, "TOPUP", req.Amount, now, lines)
+		journalID, err := insertBalancedJournalTx(r.Context(), tx, entryID, idemKey, "TOPUP", req.Amount, now, lines)
 		if err != nil {
 			logger.Error("failed inserting topup journal", "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed recording balanced journal"})
@@ -245,7 +270,7 @@ func main() {
 		defer rows.Close()
 
 		accounts := make([]TrialBalanceRow, 0)
-		var grandDebit, grandCredit float64
+		var grandDebit, grandCredit, totalAccountBalance float64
 
 		for rows.Next() {
 			var row TrialBalanceRow
@@ -255,16 +280,18 @@ func main() {
 			}
 			grandDebit += row.TotalDebit
 			grandCredit += row.TotalCredit
+			totalAccountBalance += row.Balance
 			accounts = append(accounts, row)
 		}
 
 		variance := math.Abs(grandDebit - grandCredit)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"balanced":     variance < 1e-6,
-			"variance":     variance,
-			"total_debit":  grandDebit,
-			"total_credit": grandCredit,
-			"accounts":     accounts,
+			"balanced":          variance < 1e-6,
+			"variance":          variance,
+			"total_debit":       grandDebit,
+			"total_credit":      grandCredit,
+			"total_account_bal": totalAccountBalance,
+			"accounts":          accounts,
 		})
 	})
 
@@ -272,6 +299,14 @@ func main() {
 		allTime := r.URL.Query().Get("all_time") == "true"
 		fromStr := strings.TrimSpace(r.URL.Query().Get("from_date"))
 		toStr := strings.TrimSpace(r.URL.Query().Get("to_date"))
+		sideFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("side")))
+		if sideFilter == "" {
+			sideFilter = "ALL"
+		}
+		if sideFilter != "ALL" && sideFilter != "DEBIT" && sideFilter != "CREDIT" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid side filter (use ALL, DEBIT, or CREDIT)"})
+			return
+		}
 
 		var fromTime, toTime time.Time
 		var hasFrom, hasTo bool
@@ -295,31 +330,55 @@ func main() {
 				toTime = parsed
 				hasTo = true
 			}
+			if hasFrom && hasTo && fromTime.After(toTime) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "from_date cannot be after to_date"})
+				return
+			}
 		}
 
-		rows, err := db.QueryContext(r.Context(),
-			`SELECT id, idempotency_key, account_id, COALESCE(entry_type, 'TRANSFER'), amount, status, created_at FROM ledger_entries ORDER BY id DESC LIMIT 200`,
-		)
+		rows, err := db.QueryContext(r.Context(), `
+			SELECT
+				jl.id,
+				COALESCE(jl.entry_id, le.id, 0),
+				je.ref_key,
+				je.entry_type,
+				jl.side,
+				jl.account_id,
+				COALESCE(a.account_name, jl.account_id),
+				jl.amount,
+				COALESCE(le.status, 'COMMITTED'),
+				je.created_at
+			FROM journal_lines jl
+			JOIN journal_entries je ON je.id = jl.journal_id
+			LEFT JOIN ledger_entries le ON le.idempotency_key = je.ref_key
+			LEFT JOIN account_balances a ON a.account_id = jl.account_id
+			ORDER BY jl.id DESC
+			LIMIT 400
+		`)
 		if err != nil {
-			logger.Error("failed querying entries", "error", err)
+			logger.Error("failed querying journal lines", "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database query error"})
 			return
 		}
 		defer rows.Close()
 
-		entries := make([]EntryResponse, 0)
-		var totalCredit, totalDebit float64
+		legs := make([]LedgerLegRow, 0)
+		var totalDebit, totalCredit, cashInflow, cashOutflow float64
 
 		for rows.Next() {
-			var item EntryResponse
-			if err := rows.Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.EntryType, &item.Amount, &item.Status, &item.CreatedAt); err != nil {
-				logger.Error("failed scanning entry", "error", err)
+			var leg LedgerLegRow
+			if err := rows.Scan(
+				&leg.LineID, &leg.EntryID, &leg.IdempotencyKey, &leg.EntryType,
+				&leg.Side, &leg.AccountID, &leg.AccountName, &leg.Amount,
+				&leg.Status, &leg.CreatedAt,
+			); err != nil {
+				logger.Error("failed scanning journal line", "error", err)
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database scan error"})
 				return
 			}
 
 			if !allTime && (hasFrom || hasTo) {
-				created, err := time.Parse(time.RFC3339, item.CreatedAt)
+				created, err := time.Parse(time.RFC3339, leg.CreatedAt)
 				if err != nil {
 					continue
 				}
@@ -331,30 +390,58 @@ func main() {
 				}
 			}
 
-			item.Balanced = true
-			if strings.EqualFold(item.EntryType, "TOPUP") {
-				item.Direction = "DEBIT"
-				totalDebit += item.Amount
-				totalCredit += item.Amount
-			} else {
-				item.EntryType = "TRANSFER"
-				item.Direction = "CREDIT"
-				totalDebit += item.Amount
-				totalCredit += item.Amount
+			// Akumulasi total debit/kredit & cashflow dari jurnal yang lolos filter waktu
+			if leg.Side == "DEBIT" {
+				totalDebit += leg.Amount
+			} else if leg.Side == "CREDIT" {
+				totalCredit += leg.Amount
 			}
-			entries = append(entries, item)
+
+			if leg.EntryType == "TOPUP" && leg.Side == "DEBIT" && leg.AccountID != clearingAccountID && leg.AccountID != equityTopupAccountID {
+				cashInflow += leg.Amount
+			}
+			if leg.EntryType == "TRANSFER" && leg.Side == "CREDIT" && leg.AccountID != clearingAccountID && leg.AccountID != equityTopupAccountID {
+				cashOutflow += leg.Amount
+			}
+
+			if sideFilter != "ALL" && leg.Side != sideFilter {
+				continue
+			}
+			legs = append(legs, leg)
 		}
 
+		// Kompatibilitas struktur entries untuk konsumen lama + data legs lengkap
+		entries := make([]EntryResponse, 0, len(legs))
+		for _, lg := range legs {
+			entries = append(entries, EntryResponse{
+				ID:             lg.LineID,
+				IdempotencyKey: lg.IdempotencyKey,
+				AccountID:      lg.AccountID,
+				EntryType:      lg.EntryType,
+				Direction:      lg.Side,
+				Amount:         lg.Amount,
+				Balanced:       true,
+				Status:         lg.Status,
+				CreatedAt:      lg.CreatedAt,
+			})
+		}
+
+		variance := math.Abs(totalDebit - totalCredit)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"count":        len(entries),
+			"count":        len(legs),
+			"side_filter":  sideFilter,
 			"all_time":     allTime || (!hasFrom && !hasTo),
 			"from_date":    fromStr,
 			"to_date":      toStr,
-			"balanced":     true,
-			"variance":     0.0,
+			"balanced":     variance < 1e-6,
+			"variance":     variance,
 			"total_debit":  totalDebit,
 			"total_credit": totalCredit,
-			"net_flow":     0.0,
+			"cash_inflow":  cashInflow,
+			"cash_outflow": cashOutflow,
+			"net_cashflow": cashInflow - cashOutflow,
+			"net_flow":     cashInflow - cashOutflow,
+			"legs":         legs,
 			"entries":      entries,
 		})
 	})
@@ -383,13 +470,10 @@ func main() {
 		}
 
 		item.Balanced = true
-		if strings.EqualFold(item.EntryType, "TOPUP") {
-			item.Direction = "DEBIT"
-		} else {
-			item.EntryType = "TRANSFER"
-			item.Direction = "CREDIT"
-		}
 		item.Lines, _ = fetchJournalLinesByKey(r.Context(), db, item.IdempotencyKey)
+		if len(item.Lines) > 0 {
+			item.Direction = item.Lines[0].Side
+		}
 
 		writeJSON(w, http.StatusOK, item)
 	})
@@ -403,7 +487,7 @@ func main() {
 		req.IdempotencyKey = strings.TrimSpace(req.IdempotencyKey)
 		req.AccountID = strings.TrimSpace(req.AccountID)
 
-		if req.IdempotencyKey == "" || req.AccountID == "" || req.Amount <= 0 {
+		if req.IdempotencyKey == "" || req.AccountID == "" || req.Amount <= 0 || math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{
 				"error": "idempotency_key, account_id, and positive amount are required",
 			})
@@ -420,13 +504,10 @@ func main() {
 			acc, _ := ensureAccount(r.Context(), db, existing.AccountID)
 			existing.BalanceAfter = acc.Balance
 			existing.Balanced = true
-			if strings.EqualFold(existing.EntryType, "TOPUP") {
-				existing.Direction = "DEBIT"
-			} else {
-				existing.EntryType = "TRANSFER"
-				existing.Direction = "CREDIT"
-			}
 			existing.Lines, _ = fetchJournalLinesByKey(r.Context(), db, existing.IdempotencyKey)
+			if len(existing.Lines) > 0 {
+				existing.Direction = existing.Lines[0].Side
+			}
 			existing.Duplicate = true
 			logger.Info("idempotent replay detected", "idempotency_key", req.IdempotencyKey)
 			writeJSON(w, http.StatusOK, existing)
@@ -445,12 +526,12 @@ func main() {
 		}
 		defer tx.Rollback()
 
-		acc, err := ensureAccountTx(r.Context(), tx, req.AccountID)
+		acc, err := ensureAccountWithOpeningTx(r.Context(), tx, req.AccountID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading account balance"})
 			return
 		}
-		clrAcc, err := ensureAccountTx(r.Context(), tx, clearingAccountID)
+		clrAcc, err := ensureAccountWithOpeningTx(r.Context(), tx, clearingAccountID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading clearing account"})
 			return
@@ -508,7 +589,7 @@ func main() {
 		}
 		id, _ := res.LastInsertId()
 
-		journalID, err := insertBalancedJournalTx(r.Context(), tx, req.IdempotencyKey, "TRANSFER", req.Amount, createdAt, lines)
+		journalID, err := insertBalancedJournalTx(r.Context(), tx, id, req.IdempotencyKey, "TRANSFER", req.Amount, createdAt, lines)
 		if err != nil {
 			logger.Error("failed inserting transfer journal", "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed recording balanced journal"})
@@ -571,7 +652,7 @@ func validateBalancedJournal(lines []JournalLineDTO) error {
 	}
 	var sumDebit, sumCredit float64
 	for _, ln := range lines {
-		if ln.Amount <= 0 {
+		if ln.Amount <= 0 || math.IsNaN(ln.Amount) || math.IsInf(ln.Amount, 0) {
 			return errors.New("journal line amount must be positive")
 		}
 		switch ln.Side {
@@ -589,7 +670,7 @@ func validateBalancedJournal(lines []JournalLineDTO) error {
 	return nil
 }
 
-func insertBalancedJournalTx(ctx context.Context, tx *sql.Tx, refKey, entryType string, amount float64, createdAt string, lines []JournalLineDTO) (int64, error) {
+func insertBalancedJournalTx(ctx context.Context, tx *sql.Tx, entryID int64, refKey, entryType string, amount float64, createdAt string, lines []JournalLineDTO) (int64, error) {
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO journal_entries (ref_key, entry_type, amount, balanced, created_at) VALUES (?, ?, ?, 1, ?)`,
 		refKey, entryType, amount, createdAt,
@@ -601,8 +682,8 @@ func insertBalancedJournalTx(ctx context.Context, tx *sql.Tx, refKey, entryType 
 
 	for _, ln := range lines {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO journal_lines (journal_id, account_id, side, amount) VALUES (?, ?, ?, ?)`,
-			journalID, ln.AccountID, ln.Side, ln.Amount,
+			`INSERT INTO journal_lines (journal_id, entry_id, account_id, side, amount) VALUES (?, ?, ?, ?, ?)`,
+			journalID, entryID, ln.AccountID, ln.Side, ln.Amount,
 		); err != nil {
 			return 0, err
 		}
@@ -678,6 +759,7 @@ func initSchema(db *sql.DB) error {
 	CREATE TABLE IF NOT EXISTS journal_lines (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		journal_id INTEGER NOT NULL,
+		entry_id INTEGER NOT NULL DEFAULT 0,
 		account_id TEXT NOT NULL,
 		side TEXT NOT NULL,
 		amount REAL NOT NULL,
@@ -696,6 +778,9 @@ func initSchema(db *sql.DB) error {
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('account_balances') WHERE name = 'normal_side'`).Scan(&count); err == nil && count == 0 {
 		_, _ = db.Exec(`ALTER TABLE account_balances ADD COLUMN normal_side TEXT NOT NULL DEFAULT 'DEBIT'`)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('journal_lines') WHERE name = 'entry_id'`).Scan(&count); err == nil && count == 0 {
+		_, _ = db.Exec(`ALTER TABLE journal_lines ADD COLUMN entry_id INTEGER NOT NULL DEFAULT 0`)
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -721,35 +806,12 @@ func ensureAccount(ctx context.Context, db *sql.DB, accountID string) (AccountRe
 		`SELECT account_id, COALESCE(account_name, 'WALLET_ACCOUNT'), COALESCE(normal_side, 'DEBIT'), balance, updated_at FROM account_balances WHERE account_id = ?`,
 		accountID,
 	).Scan(&acc.AccountID, &acc.AccountName, &acc.NormalSide, &acc.Balance, &acc.UpdatedAt)
-	if err == nil {
-		return acc, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return acc, err
-	}
-
-	name, side := accountMetadata(accountID)
-	initBal := defaultInitialBalance
-	if accountID == clearingAccountID || accountID == equityTopupAccountID {
-		initBal = 0
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-
-	if _, err := db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO account_balances (account_id, account_name, normal_side, balance, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		accountID, name, side, initBal, now,
-	); err != nil {
-		return acc, err
-	}
-
-	err = db.QueryRowContext(ctx,
-		`SELECT account_id, COALESCE(account_name, 'WALLET_ACCOUNT'), COALESCE(normal_side, 'DEBIT'), balance, updated_at FROM account_balances WHERE account_id = ?`,
-		accountID,
-	).Scan(&acc.AccountID, &acc.AccountName, &acc.NormalSide, &acc.Balance, &acc.UpdatedAt)
 	return acc, err
 }
 
-func ensureAccountTx(ctx context.Context, tx *sql.Tx, accountID string) (AccountResponse, error) {
+// ensureAccountWithOpeningTx membuat akun jika belum ada dan mencatat jurnal pembukaan seimbang
+// agar saldo akun di Neraca Saldo selalu sinkron dengan catatan jurnal ganda.
+func ensureAccountWithOpeningTx(ctx context.Context, tx *sql.Tx, accountID string) (AccountResponse, error) {
 	var acc AccountResponse
 	err := tx.QueryRowContext(ctx,
 		`SELECT account_id, COALESCE(account_name, 'WALLET_ACCOUNT'), COALESCE(normal_side, 'DEBIT'), balance, updated_at FROM account_balances WHERE account_id = ?`,
@@ -774,6 +836,34 @@ func ensureAccountTx(ctx context.Context, tx *sql.Tx, accountID string) (Account
 		accountID, name, side, initBal, now,
 	); err != nil {
 		return acc, err
+	}
+
+	if initBal > 0 {
+		eqAccName, _ := accountMetadata(equityTopupAccountID)
+		_, _ = tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO account_balances (account_id, account_name, normal_side, balance, updated_at) VALUES (?, ?, 'CREDIT', 0, ?)`,
+			equityTopupAccountID, eqAccName, now,
+		)
+		_, _ = tx.ExecContext(ctx,
+			`UPDATE account_balances SET balance = balance + ?, updated_at = ? WHERE account_id = ?`,
+			initBal, now, equityTopupAccountID,
+		)
+
+		openKey := "opening-" + accountID
+		res, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO ledger_entries (idempotency_key, account_id, entry_type, amount, status, created_at) VALUES (?, ?, 'OPENING_BALANCE', ?, 'COMMITTED', ?)`,
+			openKey, accountID, initBal, now,
+		)
+		if err == nil {
+			entryID, _ := res.LastInsertId()
+			lines := []JournalLineDTO{
+				{AccountID: accountID, AccountName: name, Side: "DEBIT", Amount: initBal},
+				{AccountID: equityTopupAccountID, AccountName: eqAccName, Side: "CREDIT", Amount: initBal},
+			}
+			if validateBalancedJournal(lines) == nil {
+				_, _ = insertBalancedJournalTx(ctx, tx, entryID, openKey, "OPENING_BALANCE", initBal, now, lines)
+			}
+		}
 	}
 
 	err = tx.QueryRowContext(ctx,

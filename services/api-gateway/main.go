@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.5.0"
+	serviceVersion = "0.6.0"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -58,6 +58,29 @@ type RiskEvalResponse struct {
 
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
+		{
+			Version: "v0.6.0",
+			TypeID:  "MINOR — Filter DEBIT/CREDIT, Validasi Ketat, Spasi Tombol & AI Summary Interaktif",
+			TypeEN:  "MINOR — DEBIT/CREDIT Filter, Strict Validation, Button Spacing & Interactive AI Summary",
+			ID: LocalizedRelease{
+				Summary: "Menampilkan baris jurnal ganda asli (DEBIT & CREDIT) dengan filter khusus DEBIT/CREDIT/Keduanya, validasi tanggal mulai <= tanggal akhir, jarak tombol yang rapi, dan generator ringkasan cerdas (Cashflow, Dampak & Opini).",
+				Changes: []string{
+					"Menambahkan filter sisi jurnal di Buku Besar Audit: Semua (DEBIT & CREDIT), Khusus DEBIT, atau Khusus CREDIT berdasarkan baris jurnal aktual.",
+					"Menambahkan validasi ketat pada rentang tanggal (tanggal mulai tidak boleh lebih dari tanggal akhir) serta nominal dan kunci transaksi.",
+					"Merapikan spasi dan tata letak tombol Top-Up serta Preset Risiko Tinggi agar tidak menempel.",
+					"Menambahkan panel Summary Interaktif dengan generator otomatis untuk ringkasan Neraca Saldo, Buku Besar, Cashflow, analisis dampak, dan opini.",
+				},
+			},
+			EN: LocalizedRelease{
+				Summary: "Displays actual double-entry journal legs with DEBIT/CREDIT/All filter, strict start <= end date validation, cleaner button spacing, and an interactive smart summary engine (Cashflow, Impact & Opinion).",
+				Changes: []string{
+					"Added journal-side filter in Audit Ledger: All (DEBIT & CREDIT), DEBIT Only, or CREDIT Only backed by actual journal lines.",
+					"Added strict validation ensuring start date is not later than end date, alongside amount and key checks.",
+					"Improved spacing and layout between Top-Up and High-Risk Preset buttons so controls have clear breathing room.",
+					"Added Interactive Summary card with automated summary generation covering Trial Balance, Audit Ledger, Cashflow, impact analysis, and opinion.",
+				},
+			},
+		},
 		{
 			Version: "v0.5.0",
 			TypeID:  "MINOR — Double-Entry Akuntansi Balance & Neraca Saldo",
@@ -215,7 +238,7 @@ const demoUIHTML = `<!DOCTYPE html>
       backdrop-filter: blur(8px);
     }
     .fixed-topbar-inner {
-      max-width: 1020px;
+      max-width: 1040px;
       height: 100%;
       margin: 0 auto;
       padding: 0 20px;
@@ -264,7 +287,7 @@ const demoUIHTML = `<!DOCTYPE html>
       min-width: 38px;
     }
     .lang-btn.active { background: var(--accent); color: #fff; }
-    .container { max-width: 1020px; margin: 18px auto 56px; padding: 0 20px; }
+    .container { max-width: 1040px; margin: 18px auto 64px; padding: 0 20px; }
     h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
     .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
     .card {
@@ -280,14 +303,14 @@ const demoUIHTML = `<!DOCTYPE html>
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 10px;
+      gap: 12px;
+      margin-bottom: 12px;
     }
     .card-title { margin: 0; font-size: 1.08rem; }
     .badge {
       display: inline-block;
       font-size: 0.76rem;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 999px;
       background: rgba(59, 130, 246, 0.16);
       color: #93c5fd;
@@ -295,6 +318,10 @@ const demoUIHTML = `<!DOCTYPE html>
     .badge.ok {
       background: rgba(34, 197, 94, 0.16);
       color: #86efac;
+    }
+    .badge.warn {
+      background: rgba(234, 179, 8, 0.16);
+      color: #fde047;
     }
     .tutorial-box {
       background: var(--panel-soft);
@@ -318,19 +345,19 @@ const demoUIHTML = `<!DOCTYPE html>
     }
     .grid-form {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 14px;
       margin-bottom: 14px;
     }
     .sub-panel {
       background: var(--panel-soft);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 14px;
-      margin-top: 14px;
+      padding: 16px;
+      margin-top: 16px;
     }
     label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
-    input {
+    input, select {
       width: 100%;
       padding: 9px 11px;
       border-radius: 8px;
@@ -339,11 +366,16 @@ const demoUIHTML = `<!DOCTYPE html>
       color: var(--text);
       font-size: 0.9rem;
     }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 6px;
+    }
     button.action-btn {
       border: none;
       border-radius: 8px;
-      padding: 9px 13px;
+      padding: 9px 15px;
       font-size: 0.86rem;
       font-weight: 600;
       cursor: pointer;
@@ -358,6 +390,17 @@ const demoUIHTML = `<!DOCTYPE html>
       border: 1px solid var(--border);
     }
     button.action-btn.secondary:hover:not(:disabled) { background: #303f50; }
+    .validation-msg {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      display: none;
+    }
+    .validation-msg.show { display: block; }
     .friendly-summary {
       padding: 10px 12px;
       border-radius: 8px;
@@ -383,11 +426,11 @@ const demoUIHTML = `<!DOCTYPE html>
       overflow-x: auto;
       font-size: 0.84rem;
     }
-    .audit-summary { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; font-size: 0.86rem; }
+    .audit-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; font-size: 0.86rem; }
     .audit-pill {
       background: var(--panel-soft);
       border: 1px solid var(--border);
-      padding: 6px 12px;
+      padding: 7px 12px;
       border-radius: 8px;
     }
     .audit-table-wrap { overflow-x: auto; margin-top: 10px; }
@@ -404,6 +447,30 @@ const demoUIHTML = `<!DOCTYPE html>
     .status-ok { color: var(--ok); font-weight: 700; }
     .status-warn { color: var(--warn); font-weight: 700; }
     .status-err { color: var(--err); font-weight: 700; }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .summary-box {
+      background: var(--panel-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .summary-box-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      margin: 0 0 8px;
+      color: #93c5fd;
+    }
+    .summary-box p {
+      margin: 0 0 8px;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .summary-box p:last-child { margin-bottom: 0; }
     .release-item {
       background: var(--panel-soft);
       border: 1px solid var(--border);
@@ -463,7 +530,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div class="version-pill">
           <span id="versionLabel"></span>
-          <span class="version-tag" id="headerVersion">v0.5.0</span>
+          <span class="version-tag" id="headerVersion">v0.6.0</span>
           <span style="color: var(--muted);">SemVer</span>
         </div>
       </div>
@@ -511,7 +578,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div>
           <label for="amount" id="labelAmount"></label>
-          <input id="amount" type="number" value="250000" />
+          <input id="amount" type="number" value="250000" min="1" />
         </div>
       </div>
 
@@ -521,7 +588,7 @@ const demoUIHTML = `<!DOCTYPE html>
       </div>
 
       <div class="sub-panel">
-        <div class="grid-form" style="margin-bottom: 10px;">
+        <div class="grid-form" style="margin-bottom: 12px;">
           <div>
             <label for="topupAmount" id="labelTopupAmount"></label>
             <input id="topupAmount" type="number" value="500000" min="1" />
@@ -536,6 +603,8 @@ const demoUIHTML = `<!DOCTYPE html>
           <button type="button" class="action-btn secondary" id="btnHighRisk" onclick="requestHighRiskConfirm()"></button>
         </div>
       </div>
+
+      <div class="validation-msg" id="testerValidation"></div>
     </div>
 
     <div class="card" id="sectionResponse">
@@ -547,10 +616,22 @@ const demoUIHTML = `<!DOCTYPE html>
       <pre id="responseBox"></pre>
     </div>
 
+    <div class="card" id="sectionSmartSummary">
+      <div class="card-header">
+        <h2 class="card-title" id="smartSummaryTitle"></h2>
+        <div class="actions" style="margin-top: 0;">
+          <span class="badge ok" id="smartSummaryBadge"></span>
+          <button type="button" class="action-btn" id="btnGenerateSummary" onclick="generateInteractiveSummary()"></button>
+        </div>
+      </div>
+      <div style="color: var(--muted); font-size: 0.86rem;" id="smartSummaryDesc"></div>
+      <div class="summary-grid" id="smartSummaryCards"></div>
+    </div>
+
     <div class="card" id="sectionTrialBalance">
       <div class="card-header">
         <h2 class="card-title" id="tbTitle"></h2>
-        <div class="actions">
+        <div class="actions" style="margin-top: 0;">
           <span class="badge ok" id="tbBadge"></span>
           <button type="button" class="action-btn secondary" id="btnRefreshTB" onclick="loadTrialBalance()"></button>
         </div>
@@ -582,12 +663,20 @@ const demoUIHTML = `<!DOCTYPE html>
 
       <div class="grid-form">
         <div>
+          <label for="sideFilter" id="labelSideFilter"></label>
+          <select id="sideFilter" onchange="onSideFilterChange()">
+            <option value="ALL" id="optSideAll"></option>
+            <option value="DEBIT" id="optSideDebit"></option>
+            <option value="CREDIT" id="optSideCredit"></option>
+          </select>
+        </div>
+        <div>
           <label for="fromDate" id="labelFromDate"></label>
-          <input id="fromDate" type="date" />
+          <input id="fromDate" type="date" onchange="validateDateInputs()" />
         </div>
         <div>
           <label for="toDate" id="labelToDate"></label>
-          <input id="toDate" type="date" />
+          <input id="toDate" type="date" onchange="validateDateInputs()" />
         </div>
       </div>
 
@@ -596,6 +685,7 @@ const demoUIHTML = `<!DOCTYPE html>
         <button type="button" class="action-btn secondary" id="btnAllTime" onclick="loadLedgerEntries(true)"></button>
       </div>
 
+      <div class="validation-msg" id="auditValidation"></div>
       <div class="audit-summary" id="auditTotals"></div>
 
       <div class="audit-table-wrap">
@@ -604,8 +694,9 @@ const demoUIHTML = `<!DOCTYPE html>
             <tr>
               <th id="thId"></th>
               <th id="thType"></th>
-              <th id="thDir"></th>
+              <th id="thSide"></th>
               <th id="thAccount"></th>
+              <th id="thAccountName"></th>
               <th id="thAmount"></th>
               <th id="thStatus"></th>
               <th id="thKey"></th>
@@ -663,9 +754,20 @@ const demoUIHTML = `<!DOCTYPE html>
         btnCheckBalance: "Cek Saldo Akun",
         btnTopUp: "Top-Up Saldo (Konfirmasi)",
         btnHighRisk: "Terapkan Preset Risiko Tinggi (Konfirmasi)",
+        errInvalidAccount: "Account ID wajib diisi dan tidak boleh kosong.",
+        errInvalidKey: "Idempotency Key wajib diisi agar transaksi aman dari duplikasi.",
+        errInvalidAmount: "Nominal harus berupa angka lebih besar dari 0.",
+        errDateOrder: "Validasi gagal: Tanggal Mulai (Dari Tanggal) tidak boleh lebih besar dari Tanggal Akhir (Sampai Tanggal).",
         plainResultDefault: "Penjelasan hasil dalam bahasa sederhana akan muncul di sini setelah Anda menjalankan aksi.",
         labelHttpStatus: "Status HTTP:",
         labelReqId: "Request ID:",
+        smartSummaryTitle: "Summary Interaktif Neraca Saldo, Buku Besar & Cashflow (AI-Assisted)",
+        smartSummaryBadge: "Auto-Generated Insight",
+        btnGenerateSummary: "Generate Ulang Summary",
+        smartSummaryDesc: "Ringkasan otomatis berdasarkan data Neraca Saldo dan Buku Besar Audit aktif: mencangkup posisi saldo, arus kas (cashflow), analisis dampak, dan opini.",
+        sumBoxBalanceTitle: "1. Ringkasan Neraca & Buku Besar",
+        sumBoxCashflowTitle: "2. Summary Cashflow",
+        sumBoxImpactTitle: "3. Analisis Dampak & Opini",
         tbTitle: "Neraca Saldo / Trial Balance (Verifikasi Double-Entry)",
         tbDesc: "Memastikan setiap transaksi berpasangan seimbang (Total DEBIT = Total CREDIT, Selisih = 0) dengan akun kliring (1000) dan ekuitas top-up (3000).",
         btnRefreshTB: "Segarkan Neraca Saldo",
@@ -676,15 +778,20 @@ const demoUIHTML = `<!DOCTYPE html>
         thTbCredit: "Total CREDIT",
         thTbBal: "Saldo Akun",
         auditTitle: "Buku Besar Audit (Jurnal Ganda DEBIT & CREDIT)",
-        auditDesc: "Mencatat top-up dan transfer dengan jurnal ganda yang seimbang. Pilih rentang tanggal atau \"Seluruh Waktu\" dari awal sampai saat ini.",
-        labelFromDate: "Dari Tanggal",
-        labelToDate: "Sampai Tanggal",
+        auditDesc: "Menampilkan baris jurnal ganda asli (DEBIT dan CREDIT). Pilih tampilan khusus DEBIT, khusus CREDIT, atau keduanya, lalu atur rentang tanggal atau Seluruh Waktu.",
+        labelSideFilter: "Filter Sisi Jurnal",
+        optSideAll: "Keduanya (DEBIT & CREDIT)",
+        optSideDebit: "Khusus DEBIT",
+        optSideCredit: "Khusus CREDIT",
+        labelFromDate: "Dari Tanggal (Mulai)",
+        labelToDate: "Sampai Tanggal (Akhir)",
         btnFilterRange: "Tampilkan Rentang Tanggal",
         btnAllTime: "Seluruh Waktu (Awal s.d. Saat Ini)",
-        thId: "ID",
+        thId: "ID Baris",
         thType: "Jenis",
-        thDir: "Jurnal Utama",
-        thAccount: "Akun",
+        thSide: "Sisi Jurnal",
+        thAccount: "Kode Akun",
+        thAccountName: "Nama Akun",
         thAmount: "Nominal",
         thStatus: "Status",
         thKey: "Kunci / Ref",
@@ -710,14 +817,14 @@ const demoUIHTML = `<!DOCTYPE html>
           {
             targetId: "sectionTester",
             title: "Langkah 1: Cek Saldo Akun Awal",
-            desc: "Sistem memeriksa saldo akun acc-101. Akun baru otomatis mendapat saldo awal 1.000.000.",
+            desc: "Sistem memeriksa saldo akun acc-101 dan mencatat jurnal pembukaan seimbang jika baru pertama kali diakses.",
             why: "Penjelasan awam: Seperti mengecek saldo rekening sebelum bertransaksi agar kita tahu dana mencukupi."
           },
           {
             targetId: "sectionTester",
             title: "Langkah 2: Kirim Transfer Valid (COMMITTED)",
             desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru sehingga tercatat COMMITTED dan jurnal ganda seimbang.",
-            why: "Penjelasan awam: Transfer sah mencatat kredit pada akun pengirim dan debit pada akun kliring (1000) dengan nilai sama."
+            why: "Penjelasan awam: Transfer sah mencatat CREDIT pada akun pengirim dan DEBIT pada akun kliring (1000) dengan nilai sama."
           },
           {
             targetId: "sectionTester",
@@ -726,10 +833,10 @@ const demoUIHTML = `<!DOCTYPE html>
             why: "Penjelasan awam: Jika koneksi terputus lalu klik kirim ulang, pembukuan tidak akan menduplikasi transaksi."
           },
           {
-            targetId: "sectionTrialBalance",
-            title: "Langkah 4: Uji Batas Risiko Tinggi, Neraca Saldo & Audit",
-            desc: "Sistem menguji nominal risiko tinggi (5.000.000) yang ditolak otomatis, lalu memperbarui Neraca Saldo dan Buku Besar.",
-            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara neraca saldo memastikan total debit dan kredit tetap seimbang."
+            targetId: "sectionSmartSummary",
+            title: "Langkah 4: Uji Risiko Tinggi, Summary AI, Neraca & Audit",
+            desc: "Sistem menguji nominal risiko tinggi (5.000.000), lalu memperbarui Summary Interaktif, Neraca Saldo, dan Buku Besar.",
+            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara summary membantu membaca cashflow dan dampak pembukuan."
           }
         ],
         summarize: function(status, data, actionType) {
@@ -746,11 +853,8 @@ const demoUIHTML = `<!DOCTYPE html>
           if (actionType === "topup") {
             if (status === 200 && data) return "Top-Up berhasil dengan jurnal ganda seimbang! Saldo " + data.account_id + " kini " + Number(data.balance).toLocaleString("id-ID") + ".";
           }
-          if (actionType === "trial_balance") {
-            if (status === 200 && data) return "Neraca Saldo " + (data.balanced ? "BALANCE (Seimbang)" : "TIDAK BALANCE") + " — Total DEBIT: " + Number(data.total_debit).toLocaleString("id-ID") + " | Total CREDIT: " + Number(data.total_credit).toLocaleString("id-ID") + ".";
-          }
           if (actionType === "entries") {
-            if (status === 200 && data) return "Riwayat audit memuat " + data.count + " entri dengan jurnal berpasangan seimbang.";
+            if (status === 200 && data) return "Buku Besar Audit memuat " + data.count + " baris jurnal (filter: " + (data.side_filter || "ALL") + ").";
           }
           if (actionType === "version") {
             if (status === 200 && data) return "Metadata versi " + data.version + " (" + data.versioning_spec + ") berhasil dimuat.";
@@ -783,9 +887,20 @@ const demoUIHTML = `<!DOCTYPE html>
         btnCheckBalance: "Check Balance",
         btnTopUp: "Top-Up Balance (Confirm)",
         btnHighRisk: "Apply High-Risk Preset (Confirm)",
+        errInvalidAccount: "Account ID is required and cannot be blank.",
+        errInvalidKey: "Idempotency Key is required to prevent duplicate postings.",
+        errInvalidAmount: "Amount must be a positive number greater than 0.",
+        errDateOrder: "Validation error: Start Date (From Date) cannot be later than End Date (To Date).",
         plainResultDefault: "A plain-language summary of the result will appear here after you run an action.",
         labelHttpStatus: "HTTP Status:",
         labelReqId: "Request ID:",
+        smartSummaryTitle: "Interactive Trial Balance, Ledger & Cashflow Summary (AI-Assisted)",
+        smartSummaryBadge: "Auto-Generated Insight",
+        btnGenerateSummary: "Regenerate Summary",
+        smartSummaryDesc: "Automated analysis over active Trial Balance and Audit Ledger data: covers balance posture, cashflow, impact assessment, and opinion.",
+        sumBoxBalanceTitle: "1. Trial Balance & Ledger Overview",
+        sumBoxCashflowTitle: "2. Cashflow Summary",
+        sumBoxImpactTitle: "3. Impact Analysis & Opinion",
         tbTitle: "Trial Balance (Double-Entry Verification)",
         tbDesc: "Verifies that every journal entry is balanced (Total DEBIT = Total CREDIT, Variance = 0) across clearing (1000) and top-up equity (3000) accounts.",
         btnRefreshTB: "Refresh Trial Balance",
@@ -796,15 +911,20 @@ const demoUIHTML = `<!DOCTYPE html>
         thTbCredit: "Total CREDIT",
         thTbBal: "Balance",
         auditTitle: "Ledger Audit Book (Balanced DEBIT & CREDIT)",
-        auditDesc: "Records top-ups and transfers with balanced double-entry journals. Filter by date range or \"All Time\" from inception to now.",
-        labelFromDate: "From Date",
-        labelToDate: "To Date",
+        auditDesc: "Shows actual double-entry journal legs (DEBIT and CREDIT). Choose DEBIT only, CREDIT only, or Both, and set a date range or All Time.",
+        labelSideFilter: "Journal Side Filter",
+        optSideAll: "Both (DEBIT & CREDIT)",
+        optSideDebit: "DEBIT Only",
+        optSideCredit: "CREDIT Only",
+        labelFromDate: "From Date (Start)",
+        labelToDate: "To Date (End)",
         btnFilterRange: "Apply Date Range",
         btnAllTime: "All Time (Inception to Now)",
-        thId: "ID",
+        thId: "Line ID",
         thType: "Type",
-        thDir: "Primary Leg",
-        thAccount: "Account",
+        thSide: "Journal Side",
+        thAccount: "Account ID",
+        thAccountName: "Account Name",
         thAmount: "Amount",
         thStatus: "Status",
         thKey: "Key / Ref",
@@ -830,7 +950,7 @@ const demoUIHTML = `<!DOCTYPE html>
           {
             targetId: "sectionTester",
             title: "Step 1: Check Initial Account Balance",
-            desc: "Checks balance for acc-101. New accounts automatically start with 1,000,000.",
+            desc: "Checks balance for acc-101 and records a balanced opening journal if accessed for the first time.",
             why: "Plain-language explanation: Like checking your balance first so you know funds are available before a transfer."
           },
           {
@@ -846,10 +966,10 @@ const demoUIHTML = `<!DOCTYPE html>
             why: "Plain-language explanation: If your connection drops and you retry, the system prevents double-posting."
           },
           {
-            targetId: "sectionTrialBalance",
-            title: "Step 4: Test High-Risk Rejection, Trial Balance & Audit",
-            desc: "Tests a high-risk amount (5,000,000) that gets rejected, then refreshes Trial Balance and Ledger Audit.",
-            why: "Plain-language explanation: High-risk transfers are blocked automatically, while Trial Balance confirms debits equal credits."
+            targetId: "sectionSmartSummary",
+            title: "Step 4: Test High-Risk Rejection, AI Summary, Trial Balance & Audit",
+            desc: "Tests a high-risk amount (5,000,000), then refreshes Interactive Summary, Trial Balance, and Ledger Audit.",
+            why: "Plain-language explanation: High-risk transfers are blocked automatically, while summary helps interpret cashflow and bookkeeping impact."
           }
         ],
         summarize: function(status, data, actionType) {
@@ -866,11 +986,8 @@ const demoUIHTML = `<!DOCTYPE html>
           if (actionType === "topup") {
             if (status === 200 && data) return "Top-Up succeeded with balanced double-entry journal! Balance for " + data.account_id + ": " + Number(data.balance).toLocaleString("en-US") + ".";
           }
-          if (actionType === "trial_balance") {
-            if (status === 200 && data) return "Trial Balance " + (data.balanced ? "BALANCED" : "UNBALANCED") + " — Total DEBIT: " + Number(data.total_debit).toLocaleString("en-US") + " | Total CREDIT: " + Number(data.total_credit).toLocaleString("en-US") + ".";
-          }
           if (actionType === "entries") {
-            if (status === 200 && data) return "Audit log loaded " + data.count + " balanced entries.";
+            if (status === 200 && data) return "Ledger Audit loaded " + data.count + " journal lines (filter: " + (data.side_filter || "ALL") + ").";
           }
           if (actionType === "version") {
             if (status === 200 && data) return "Loaded release metadata for " + data.version + " (" + data.versioning_spec + ").";
@@ -884,11 +1001,55 @@ const demoUIHTML = `<!DOCTYPE html>
     let currentStepIndex = 0;
     let cachedVersionPayload = null;
     let cachedTBPayload = null;
+    let cachedEntriesPayload = null;
     let isBusy = false;
     let idempotencyReplayKey = "tx-idem-demo-001";
 
     function t() {
       return i18n[currentLang];
+    }
+
+    function showValidation(elId, msg) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      if (!msg) {
+        el.textContent = "";
+        el.classList.remove("show");
+        return;
+      }
+      el.textContent = msg;
+      el.classList.add("show");
+    }
+
+    function validateDateInputs() {
+      const fromVal = document.getElementById("fromDate").value;
+      const toVal = document.getElementById("toDate").value;
+      if (fromVal && toVal && fromVal > toVal) {
+        showValidation("auditValidation", t().errDateOrder);
+        return false;
+      }
+      showValidation("auditValidation", "");
+      return true;
+    }
+
+    function validateTransferForm(requireKey) {
+      const acc = document.getElementById("accountId").value.trim();
+      const key = document.getElementById("idemKey").value.trim();
+      const amt = Number(document.getElementById("amount").value);
+      if (!acc) {
+        showValidation("testerValidation", t().errInvalidAccount);
+        return false;
+      }
+      if (requireKey && !key) {
+        showValidation("testerValidation", t().errInvalidKey);
+        return false;
+      }
+      if (!Number.isFinite(amt) || amt <= 0) {
+        showValidation("testerValidation", t().errInvalidAmount);
+        return false;
+      }
+      showValidation("testerValidation", "");
+      return true;
     }
 
     function openConfirmModal(title, body, note, onConfirm) {
@@ -969,11 +1130,13 @@ const demoUIHTML = `<!DOCTYPE html>
       renderTutorialStep();
       renderReleases();
       if (cachedTBPayload) renderTrialBalance(cachedTBPayload);
+      if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+      generateInteractiveSummary();
     }
 
     function applyStaticTranslations() {
       const tr = t();
-      document.title = tr.appTitle + " — v0.5.0";
+      document.title = tr.appTitle + " — v0.6.0";
       document.getElementById("appTitle").textContent = tr.appTitle;
       document.getElementById("appSubtitle").textContent = tr.appSubtitle;
       document.getElementById("versionLabel").textContent = tr.versionLabel;
@@ -999,6 +1162,11 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("labelHttpStatus").textContent = tr.labelHttpStatus;
       document.getElementById("labelReqId").textContent = tr.labelReqId;
 
+      document.getElementById("smartSummaryTitle").textContent = tr.smartSummaryTitle;
+      document.getElementById("smartSummaryBadge").textContent = tr.smartSummaryBadge;
+      document.getElementById("btnGenerateSummary").textContent = tr.btnGenerateSummary;
+      document.getElementById("smartSummaryDesc").textContent = tr.smartSummaryDesc;
+
       document.getElementById("tbTitle").textContent = tr.tbTitle;
       document.getElementById("tbDesc").textContent = tr.tbDesc;
       document.getElementById("btnRefreshTB").textContent = tr.btnRefreshTB;
@@ -1011,14 +1179,19 @@ const demoUIHTML = `<!DOCTYPE html>
 
       document.getElementById("auditTitle").textContent = tr.auditTitle;
       document.getElementById("auditDesc").textContent = tr.auditDesc;
+      document.getElementById("labelSideFilter").textContent = tr.labelSideFilter;
+      document.getElementById("optSideAll").textContent = tr.optSideAll;
+      document.getElementById("optSideDebit").textContent = tr.optSideDebit;
+      document.getElementById("optSideCredit").textContent = tr.optSideCredit;
       document.getElementById("labelFromDate").textContent = tr.labelFromDate;
       document.getElementById("labelToDate").textContent = tr.labelToDate;
       document.getElementById("btnFilterRange").textContent = tr.btnFilterRange;
       document.getElementById("btnAllTime").textContent = tr.btnAllTime;
       document.getElementById("thId").textContent = tr.thId;
       document.getElementById("thType").textContent = tr.thType;
-      document.getElementById("thDir").textContent = tr.thDir;
+      document.getElementById("thSide").textContent = tr.thSide;
       document.getElementById("thAccount").textContent = tr.thAccount;
+      document.getElementById("thAccountName").textContent = tr.thAccountName;
       document.getElementById("thAmount").textContent = tr.thAmount;
       document.getElementById("thStatus").textContent = tr.thStatus;
       document.getElementById("thKey").textContent = tr.thKey;
@@ -1031,6 +1204,78 @@ const demoUIHTML = `<!DOCTYPE html>
       const summaryEl = document.getElementById("plainResultSummary");
       if (!summaryEl.dataset.hasResult) {
         summaryEl.textContent = tr.plainResultDefault;
+      }
+    }
+
+    function generateInteractiveSummary() {
+      const container = document.getElementById("smartSummaryCards");
+      const locale = currentLang === "en" ? "en-US" : "id-ID";
+      const tb = cachedTBPayload || { balanced: true, variance: 0, total_debit: 0, total_credit: 0, accounts: [] };
+      const ent = cachedEntriesPayload || { count: 0, cash_inflow: 0, cash_outflow: 0, net_cashflow: 0, side_filter: "ALL" };
+
+      const isBalanced = Boolean(tb.balanced);
+      const totalDebit = Number(tb.total_debit || 0);
+      const totalCredit = Number(tb.total_credit || 0);
+      const variance = Number(tb.variance || 0);
+      const inflow = Number(ent.cash_inflow || 0);
+      const outflow = Number(ent.cash_outflow || 0);
+      const netCF = Number(ent.net_cashflow !== undefined ? ent.net_cashflow : (inflow - outflow));
+
+      const walletAcc = (tb.accounts || []).find(function(a) { return a.account_id === "acc-101"; });
+      const walletBal = walletAcc ? Number(walletAcc.balance || 0) : 0;
+
+      if (currentLang === "en") {
+        let impactText = outflow > inflow
+          ? "Outflows (" + outflow.toLocaleString(locale) + ") currently exceed top-up inflows (" + inflow.toLocaleString(locale) + "), drawing down wallet reserves."
+          : "Top-up inflows (" + inflow.toLocaleString(locale) + ") cover or exceed transfer outflows (" + outflow.toLocaleString(locale) + "), keeping liquidity healthy.";
+        let opinionText = walletBal < 300000
+          ? "Opinion: Wallet reserve (" + walletBal.toLocaleString(locale) + ") is getting lean; consider a top-up before executing large transfers."
+          : "Opinion: Double-entry integrity holds with zero variance and adequate buffer for normal transfers (≤ 1,000,000).";
+
+        container.innerHTML =
+          '<div class="summary-box">' +
+            '<div class="summary-box-title">' + t().sumBoxBalanceTitle + '</div>' +
+            '<p>Status: <strong>' + (isBalanced ? "BALANCED" : "UNBALANCED") + '</strong> (Variance: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
+            '<p>Total DEBIT: <strong>' + totalDebit.toLocaleString(locale) + '</strong> | Total CREDIT: <strong>' + totalCredit.toLocaleString(locale) + '</strong></p>' +
+            '<p>Visible Audit Lines: <strong>' + (ent.count || 0) + '</strong> (' + (ent.side_filter || "ALL") + ')</p>' +
+          '</div>' +
+          '<div class="summary-box">' +
+            '<div class="summary-box-title">' + t().sumBoxCashflowTitle + '</div>' +
+            '<p>Inflow (Top-Up): <strong class="dir-credit">+' + inflow.toLocaleString(locale) + '</strong></p>' +
+            '<p>Outflow (Transfer): <strong class="dir-debit">-' + outflow.toLocaleString(locale) + '</strong></p>' +
+            '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong></p>' +
+          '</div>' +
+          '<div class="summary-box">' +
+            '<div class="summary-box-title">' + t().sumBoxImpactTitle + '</div>' +
+            '<p>' + impactText + '</p>' +
+            '<p>' + opinionText + '</p>' +
+          '</div>';
+      } else {
+        let impactText = outflow > inflow
+          ? "Arus keluar transfer (" + outflow.toLocaleString(locale) + ") lebih besar dibanding top-up masuk (" + inflow.toLocaleString(locale) + "), sehingga menggerus cadangan saldo."
+          : "Arus masuk top-up (" + inflow.toLocaleString(locale) + ") mampu mengimbangi atau melampaui transfer keluar (" + outflow.toLocaleString(locale) + "), menjaga likuiditas tetap aman.";
+        let opinionText = walletBal < 300000
+          ? "Opini: Sisa saldo akun (" + walletBal.toLocaleString(locale) + ") mulai menipis; sebaiknya lakukan top-up sebelum transfer rutin agar tidak terkena INSUFFICIENT_FUNDS."
+          : "Opini: Pembukuan double-entry seimbang (selisih 0) dan bantalan saldo cukup sehat untuk transaksi normal (≤ 1.000.000).";
+
+        container.innerHTML =
+          '<div class="summary-box">' +
+            '<div class="summary-box-title">' + t().sumBoxBalanceTitle + '</div>' +
+            '<p>Status Neraca: <strong>' + (isBalanced ? "BALANCE (Seimbang)" : "TIDAK BALANCE") + '</strong> (Selisih: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
+            '<p>Total DEBIT: <strong>' + totalDebit.toLocaleString(locale) + '</strong> | Total CREDIT: <strong>' + totalCredit.toLocaleString(locale) + '</strong></p>' +
+            '<p>Baris Audit Tampil: <strong>' + (ent.count || 0) + '</strong> (Filter: <strong>' + (ent.side_filter || "ALL") + '</strong>)</p>' +
+          '</div>' +
+          '<div class="summary-box">' +
+            '<div class="summary-box-title">' + t().sumBoxCashflowTitle + '</div>' +
+            '<p>Kas Masuk (Top-Up): <strong class="dir-credit">+' + inflow.toLocaleString(locale) + '</strong></p>' +
+            '<p>Kas Keluar (Transfer): <strong class="dir-debit">-' + outflow.toLocaleString(locale) + '</strong></p>' +
+            '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong></p>' +
+          '</div>' +
+          '<div class="summary-box">' +
+            '<div class="summary-box-title">' + t().sumBoxImpactTitle + '</div>' +
+            '<p>' + impactText + '</p>' +
+            '<p>' + opinionText + '</p>' +
+          '</div>';
       }
     }
 
@@ -1074,6 +1319,7 @@ const demoUIHTML = `<!DOCTYPE html>
         await sendTransfer();
         await loadTrialBalance();
         await loadLedgerEntries(true);
+        generateInteractiveSummary();
       }
     }
 
@@ -1126,12 +1372,17 @@ const demoUIHTML = `<!DOCTYPE html>
     }
 
     function requestTopUpConfirm() {
-      const acc = document.getElementById("accountId").value.trim() || "acc-101";
+      const acc = document.getElementById("accountId").value.trim();
       const amt = Number(document.getElementById("topupAmount").value);
-      if (!amt || amt <= 0) {
-        renderResponse(422, "Unprocessable Entity", "-", JSON.stringify({ error: "amount must be positive" }), "topup");
+      if (!acc) {
+        showValidation("testerValidation", t().errInvalidAccount);
         return;
       }
+      if (!Number.isFinite(amt) || amt <= 0) {
+        showValidation("testerValidation", t().errInvalidAmount);
+        return;
+      }
+      showValidation("testerValidation", "");
       openConfirmModal(
         t().confirmTopupTitle,
         t().confirmTopupBody(acc, amt),
@@ -1144,7 +1395,12 @@ const demoUIHTML = `<!DOCTYPE html>
 
     function requestHighRiskConfirm() {
       const acc = document.getElementById("accountId").value.trim() || "acc-101";
-      const amt = Number(document.getElementById("highRiskAmount").value) || 5000000;
+      const amt = Number(document.getElementById("highRiskAmount").value);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        showValidation("testerValidation", t().errInvalidAmount);
+        return;
+      }
+      showValidation("testerValidation", "");
       openConfirmModal(
         t().confirmRiskTitle,
         t().confirmRiskBody(acc, amt),
@@ -1170,7 +1426,7 @@ const demoUIHTML = `<!DOCTYPE html>
 
       if (status >= 200 && status < 300) {
         statusEl.className = "status-ok";
-      } else if (status === 422 || status === 404) {
+      } else if (status === 422 || status === 404 || status === 400) {
         statusEl.className = "status-warn";
       } else {
         statusEl.className = "status-err";
@@ -1189,12 +1445,21 @@ const demoUIHTML = `<!DOCTYPE html>
     }
 
     async function checkBalance() {
-      const accId = encodeURIComponent(document.getElementById("accountId").value.trim() || "acc-101");
+      const accRaw = document.getElementById("accountId").value.trim();
+      if (!accRaw) {
+        showValidation("testerValidation", t().errInvalidAccount);
+        return;
+      }
+      showValidation("testerValidation", "");
+      const accId = encodeURIComponent(accRaw);
       document.getElementById("httpStatus").textContent = "...";
       try {
         const res = await fetch("/v1/accounts/" + accId);
         const text = await res.text();
         renderResponse(res.status, res.statusText, "account-balance", text, "balance");
+        await loadTrialBalance();
+        await loadLedgerEntries(true);
+        generateInteractiveSummary();
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "balance");
       }
@@ -1212,12 +1477,14 @@ const demoUIHTML = `<!DOCTYPE html>
         renderResponse(res.status, res.statusText, "account-topup", text, "topup");
         await loadTrialBalance();
         await loadLedgerEntries(true);
+        generateInteractiveSummary();
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "topup");
       }
     }
 
     async function sendTransfer() {
+      if (!validateTransferForm(true)) return;
       const payload = {
         idempotency_key: document.getElementById("idemKey").value.trim(),
         account_id: document.getElementById("accountId").value.trim(),
@@ -1236,6 +1503,7 @@ const demoUIHTML = `<!DOCTYPE html>
         if (res.status === 201) {
           await loadTrialBalance();
           await loadLedgerEntries(true);
+          generateInteractiveSummary();
         }
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "transfer");
@@ -1254,11 +1522,11 @@ const demoUIHTML = `<!DOCTYPE html>
       badge.textContent = isBal
         ? (currentLang === "en" ? "BALANCED (Variance: 0)" : "BALANCE (Selisih: 0)")
         : (currentLang === "en" ? "UNBALANCED" : "TIDAK BALANCE");
-      badge.className = isBal ? "badge ok" : "badge";
+      badge.className = isBal ? "badge ok" : "badge warn";
 
       totals.innerHTML =
-        '<div class="audit-pill">' + (currentLang === "en" ? "Total DEBIT: " : "Total DEBIT: ") + '<strong class="dir-debit">' + Number(data.total_debit || 0).toLocaleString(locale) + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Total CREDIT: " : "Total CREDIT: ") + '<strong class="dir-credit">' + Number(data.total_credit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">Total DEBIT: <strong class="dir-debit">' + Number(data.total_debit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">Total CREDIT: <strong class="dir-credit">' + Number(data.total_credit || 0).toLocaleString(locale) + '</strong></div>' +
         '<div class="audit-pill">' + (currentLang === "en" ? "Variance: " : "Selisih: ") + '<strong>' + Number(data.variance || 0).toLocaleString(locale) + '</strong></div>';
 
       (data.accounts || []).forEach(function(acc) {
@@ -1287,10 +1555,16 @@ const demoUIHTML = `<!DOCTYPE html>
         if (res.status === 200) {
           cachedTBPayload = parsed;
           renderTrialBalance(parsed);
+          generateInteractiveSummary();
         }
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "trial_balance");
       }
+    }
+
+    function onSideFilterChange() {
+      const hasRange = Boolean(document.getElementById("fromDate").value || document.getElementById("toDate").value);
+      loadLedgerEntries(!hasRange);
     }
 
     function renderAuditTable(data) {
@@ -1301,20 +1575,24 @@ const demoUIHTML = `<!DOCTYPE html>
       const locale = currentLang === "en" ? "en-US" : "id-ID";
       const creditFmt = Number(data.total_credit || 0).toLocaleString(locale);
       const debitFmt = Number(data.total_debit || 0).toLocaleString(locale);
+      const varFmt = Number(data.variance || 0).toLocaleString(locale);
 
       totalsEl.innerHTML =
-        '<div class="audit-pill">' + (currentLang === "en" ? "Balanced Journal DEBIT: " : "Jurnal DEBIT Seimbang: ") + '<strong class="dir-debit">' + debitFmt + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Balanced Journal CREDIT: " : "Jurnal CREDIT Seimbang: ") + '<strong class="dir-credit">' + creditFmt + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Entries: " : "Jumlah Entri: ") + '<strong>' + (data.count || 0) + '</strong></div>';
+        '<div class="audit-pill">Total DEBIT: <strong class="dir-debit">' + debitFmt + '</strong></div>' +
+        '<div class="audit-pill">Total CREDIT: <strong class="dir-credit">' + creditFmt + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Variance: " : "Selisih: ") + '<strong>' + varFmt + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Rows Shown: " : "Baris Tampil: ") + '<strong>' + (data.count || 0) + '</strong></div>';
 
-      (data.entries || []).forEach(function(row) {
+      const rows = Array.isArray(data.legs) && data.legs.length > 0 ? data.legs : (data.entries || []);
+      rows.forEach(function(row) {
+        const side = row.side || row.direction || "";
         const tr = document.createElement("tr");
-        const isCredit = row.direction === "CREDIT";
         const cells = [
-          String(row.id),
+          String(row.line_id || row.id),
           row.entry_type,
-          row.direction,
+          side,
           row.account_id,
+          row.account_name || row.account_id,
           Number(row.amount).toLocaleString(locale),
           row.status,
           row.idempotency_key,
@@ -1324,7 +1602,7 @@ const demoUIHTML = `<!DOCTYPE html>
           const td = document.createElement("td");
           td.textContent = val;
           if (idx === 2) {
-            td.className = isCredit ? "dir-credit" : "dir-debit";
+            td.className = side === "CREDIT" ? "dir-credit" : "dir-debit";
           }
           tr.appendChild(td);
         });
@@ -1333,9 +1611,15 @@ const demoUIHTML = `<!DOCTYPE html>
     }
 
     async function loadLedgerEntries(allTime) {
+      if (!allTime && !validateDateInputs()) {
+        return;
+      }
       const fromVal = document.getElementById("fromDate").value;
       const toVal = document.getElementById("toDate").value;
+      const sideVal = document.getElementById("sideFilter").value || "ALL";
       const params = new URLSearchParams();
+      params.set("side", sideVal);
+
       if (allTime) {
         params.set("all_time", "true");
       } else {
@@ -1350,7 +1634,9 @@ const demoUIHTML = `<!DOCTYPE html>
         const text = await res.text();
         const parsed = JSON.parse(text);
         if (res.status === 200) {
+          cachedEntriesPayload = parsed;
           renderAuditTable(parsed);
+          generateInteractiveSummary();
         }
         renderResponse(res.status, res.statusText, "ledger-audit", text, "entries");
       } catch (err) {
@@ -1424,6 +1710,7 @@ const demoUIHTML = `<!DOCTYPE html>
     loadVersionInfo();
     loadTrialBalance();
     loadLedgerEntries(true);
+    generateInteractiveSummary();
   </script>
 </body>
 </html>`
