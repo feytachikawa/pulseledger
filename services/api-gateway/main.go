@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -202,6 +205,7 @@ const demoUIHTML = `<!DOCTYPE html>
         <button type="button" onclick="sendTransfer()">Send Transfer</button>
         <button type="button" class="secondary" onclick="presetValid()">Preset: Valid (250,000)</button>
         <button type="button" class="secondary" onclick="presetHighRisk()">Preset: High Risk (5,000,000)</button>
+        <button type="button" class="secondary" onclick="loadLedgerEntries()">View Ledger Entries</button>
       </div>
     </div>
 
@@ -210,7 +214,7 @@ const demoUIHTML = `<!DOCTYPE html>
         <div>HTTP Status: <span id="httpStatus">-</span></div>
         <div>Request ID: <span id="reqId">-</span></div>
       </div>
-      <pre id="responseBox">Click "Send Transfer" to test the microservices flow.</pre>
+      <pre id="responseBox">Click "Send Transfer" to test the microservices flow, or "View Ledger Entries" to inspect persisted records.</pre>
     </div>
   </div>
 
@@ -227,6 +231,29 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("amount").value = 5000000;
     }
 
+    function renderResponse(status, statusText, reqId, rawText) {
+      const statusEl = document.getElementById("httpStatus");
+      const reqIdEl = document.getElementById("reqId");
+      const boxEl = document.getElementById("responseBox");
+
+      statusEl.className = "";
+      reqIdEl.textContent = reqId || "-";
+      statusEl.textContent = status + " " + statusText;
+      if (status >= 200 && status < 300) {
+        statusEl.className = "status-ok";
+      } else if (status === 422 || status === 404) {
+        statusEl.className = "status-warn";
+      } else {
+        statusEl.className = "status-err";
+      }
+
+      try {
+        boxEl.textContent = JSON.stringify(JSON.parse(rawText), null, 2);
+      } catch {
+        boxEl.textContent = rawText;
+      }
+    }
+
     async function sendTransfer() {
       const payload = {
         idempotency_key: document.getElementById("idemKey").value.trim(),
@@ -235,9 +262,6 @@ const demoUIHTML = `<!DOCTYPE html>
       };
 
       const statusEl = document.getElementById("httpStatus");
-      const reqIdEl = document.getElementById("reqId");
-      const boxEl = document.getElementById("responseBox");
-
       statusEl.className = "";
       statusEl.textContent = "Sending...";
 
@@ -249,26 +273,23 @@ const demoUIHTML = `<!DOCTYPE html>
         });
         const reqId = res.headers.get("X-Request-Id") || "-";
         const text = await res.text();
-
-        reqIdEl.textContent = reqId;
-        statusEl.textContent = res.status + " " + res.statusText;
-        if (res.status >= 200 && res.status < 300) {
-          statusEl.className = "status-ok";
-        } else if (res.status === 422) {
-          statusEl.className = "status-warn";
-        } else {
-          statusEl.className = "status-err";
-        }
-
-        try {
-          boxEl.textContent = JSON.stringify(JSON.parse(text), null, 2);
-        } catch {
-          boxEl.textContent = text;
-        }
+        renderResponse(res.status, res.statusText, reqId, text);
       } catch (err) {
-        statusEl.className = "status-err";
-        statusEl.textContent = "Network Error";
-        boxEl.textContent = String(err);
+        renderResponse(0, "Network Error", "-", String(err));
+      }
+    }
+
+    async function loadLedgerEntries() {
+      const statusEl = document.getElementById("httpStatus");
+      statusEl.className = "";
+      statusEl.textContent = "Loading...";
+
+      try {
+        const res = await fetch("/v1/entries");
+        const text = await res.text();
+        renderResponse(res.status, res.statusText, "direct-ledger", text);
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err));
       }
     }
   </script>
@@ -297,6 +318,27 @@ func main() {
 			"status":  "ok",
 			"service": "api-gateway",
 		})
+	})
+
+	mux.HandleFunc("GET /v1/entries", func(w http.ResponseWriter, r *http.Request) {
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, ledgerURL+"/v1/entries", nil)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed creating upstream request"})
+			return
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			logger.Error("ledger entries lookup failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf.Bytes())
 	})
 
 	mux.HandleFunc("POST /v1/transfers", func(w http.ResponseWriter, r *http.Request) {
@@ -351,10 +393,25 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	logger.Info("starting api-gateway", "addr", srv.Addr)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		logger.Error("api-gateway failed", "error", err)
-		os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		logger.Info("starting api-gateway", "addr", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("api-gateway failed", "error", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Info("shutting down api-gateway gracefully")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("api-gateway forced shutdown", "error", err)
 	}
 }
 

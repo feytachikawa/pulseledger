@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -24,13 +27,15 @@ type EntryResponse struct {
 	AccountID      string  `json:"account_id"`
 	Amount         float64 `json:"amount"`
 	Status         string  `json:"status"`
-	Duplicate      bool    `json:"duplicate"`
+	CreatedAt      string  `json:"created_at,omitempty"`
+	Duplicate      bool    `json:"duplicate,omitempty"`
 }
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	db, err := sql.Open("sqlite", "ledger.db")
+	dbPath := envOrDefault("LEDGER_DB_PATH", "ledger.db")
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		logger.Error("failed opening sqlite", "error", err)
 		os.Exit(1)
@@ -45,10 +50,71 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if err := db.PingContext(r.Context()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"status":  "degraded",
+				"service": "ledger-service",
+			})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]string{
 			"status":  "ok",
 			"service": "ledger-service",
 		})
+	})
+
+	mux.HandleFunc("GET /v1/entries", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := db.QueryContext(r.Context(),
+			`SELECT id, idempotency_key, account_id, amount, status, created_at FROM ledger_entries ORDER BY id DESC LIMIT 50`,
+		)
+		if err != nil {
+			logger.Error("failed querying entries", "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database query error"})
+			return
+		}
+		defer rows.Close()
+
+		entries := make([]EntryResponse, 0)
+		for rows.Next() {
+			var item EntryResponse
+			if err := rows.Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.Amount, &item.Status, &item.CreatedAt); err != nil {
+				logger.Error("failed scanning entry", "error", err)
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database scan error"})
+				return
+			}
+			entries = append(entries, item)
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"count":   len(entries),
+			"entries": entries,
+		})
+	})
+
+	mux.HandleFunc("GET /v1/entries/{idempotency_key}", func(w http.ResponseWriter, r *http.Request) {
+		key := r.PathValue("idempotency_key")
+		if key == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "idempotency_key is required"})
+			return
+		}
+
+		var item EntryResponse
+		err := db.QueryRowContext(r.Context(),
+			`SELECT id, idempotency_key, account_id, amount, status, created_at FROM ledger_entries WHERE idempotency_key = ?`,
+			key,
+		).Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.Amount, &item.Status, &item.CreatedAt)
+
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "entry not found"})
+			return
+		}
+		if err != nil {
+			logger.Error("database lookup error", "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database error"})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, item)
 	})
 
 	mux.HandleFunc("POST /v1/entries", func(w http.ResponseWriter, r *http.Request) {
@@ -67,9 +133,9 @@ func main() {
 
 		var existing EntryResponse
 		err := db.QueryRowContext(r.Context(),
-			`SELECT id, idempotency_key, account_id, amount, status FROM ledger_entries WHERE idempotency_key = ?`,
+			`SELECT id, idempotency_key, account_id, amount, status, created_at FROM ledger_entries WHERE idempotency_key = ?`,
 			req.IdempotencyKey,
-		).Scan(&existing.ID, &existing.IdempotencyKey, &existing.AccountID, &existing.Amount, &existing.Status)
+		).Scan(&existing.ID, &existing.IdempotencyKey, &existing.AccountID, &existing.Amount, &existing.Status, &existing.CreatedAt)
 
 		if err == nil {
 			existing.Duplicate = true
@@ -83,9 +149,10 @@ func main() {
 			return
 		}
 
+		createdAt := time.Now().UTC().Format(time.RFC3339)
 		res, err := db.ExecContext(r.Context(),
 			`INSERT INTO ledger_entries (idempotency_key, account_id, amount, status, created_at) VALUES (?, ?, ?, 'COMMITTED', ?)`,
-			req.IdempotencyKey, req.AccountID, req.Amount, time.Now().UTC().Format(time.RFC3339),
+			req.IdempotencyKey, req.AccountID, req.Amount, createdAt,
 		)
 		if err != nil {
 			logger.Error("database insert error", "error", err)
@@ -100,6 +167,7 @@ func main() {
 			AccountID:      req.AccountID,
 			Amount:         req.Amount,
 			Status:         "COMMITTED",
+			CreatedAt:      createdAt,
 			Duplicate:      false,
 		})
 	})
@@ -110,10 +178,25 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	logger.Info("starting ledger-service", "addr", srv.Addr)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		logger.Error("ledger-service failed", "error", err)
-		os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		logger.Info("starting ledger-service", "addr", srv.Addr, "db", dbPath)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("ledger-service failed", "error", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Info("shutting down ledger-service gracefully")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("ledger-service forced shutdown", "error", err)
 	}
 }
 
@@ -129,6 +212,13 @@ func initSchema(db *sql.DB) error {
 	);`
 	_, err := db.Exec(query)
 	return err
+}
+
+func envOrDefault(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
