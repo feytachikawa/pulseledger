@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.2.0"
+	serviceVersion = "0.3.0"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -40,6 +40,11 @@ type TransferRequest struct {
 	Amount         float64 `json:"amount"`
 }
 
+type TopUpRequest struct {
+	AccountID string  `json:"account_id"`
+	Amount    float64 `json:"amount"`
+}
+
 type RiskEvalResponse struct {
 	Approved bool   `json:"approved"`
 	Reason   string `json:"reason"`
@@ -47,6 +52,16 @@ type RiskEvalResponse struct {
 
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
+		{
+			Version: "v0.3.0",
+			Type:    "MINOR (Backward-Compatible Feature & Guided UX)",
+			Summary: "Account balance tracking, top-up support, and beginner-friendly step-by-step interactive tutorial.",
+			Changes: []string{
+				"Added account balance tracking with automatic initial balance (1,000,000) and top-up endpoint.",
+				"Added guided 4-step interactive tutorial on load so first-time users immediately understand every feature.",
+				"Added plain-language feature guide explaining idempotency, risk checks, and audit history.",
+			},
+		},
 		{
 			Version: "v0.2.0",
 			Type:    "MINOR (Backward-Compatible Feature & Hardening)",
@@ -72,15 +87,16 @@ func buildReleaseHistory() []ReleaseEntry {
 }
 
 const demoUIHTML = `<!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseLedger — Microservices Playground</title>
+  <title>PulseLedger — Panduan &amp; Playground Microservices</title>
   <style>
     :root {
       --bg: #0f1419;
       --panel: #182028;
+      --panel-soft: #131a21;
       --border: #2b3744;
       --text: #e6edf3;
       --muted: #9aa7b5;
@@ -96,11 +112,11 @@ const demoUIHTML = `<!DOCTYPE html>
       font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.5;
+      line-height: 1.55;
     }
     .container {
-      max-width: 960px;
-      margin: 32px auto;
+      max-width: 980px;
+      margin: 28px auto 48px;
       padding: 0 20px;
     }
     .header {
@@ -109,7 +125,7 @@ const demoUIHTML = `<!DOCTYPE html>
       justify-content: space-between;
       align-items: center;
       gap: 14px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     h1 { margin: 0; font-size: 1.5rem; }
     .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
@@ -131,35 +147,12 @@ const demoUIHTML = `<!DOCTYPE html>
       border-radius: 999px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    .topo {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-    .node {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-    }
-    .node-title { font-weight: 600; font-size: 0.95rem; }
-    .node-meta { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
-    .badge {
-      display: inline-block;
-      margin-top: 8px;
-      font-size: 0.75rem;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(59, 130, 246, 0.15);
-      color: #93c5fd;
-    }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 20px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
     .card-header {
       display: flex;
@@ -167,21 +160,67 @@ const demoUIHTML = `<!DOCTYPE html>
       justify-content: space-between;
       align-items: center;
       gap: 10px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
-    .card-title { margin: 0; font-size: 1.05rem; }
-    .semver-note {
-      color: var(--muted);
-      font-size: 0.82rem;
-      margin-bottom: 14px;
+    .card-title { margin: 0; font-size: 1.08rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.76rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16);
+      color: #93c5fd;
     }
-    .change-list {
-      margin: 8px 0 0;
-      padding-left: 18px;
+    .tutorial-box {
+      background: var(--panel-soft);
+      border: 1px solid #33465a;
+      border-radius: 10px;
+      padding: 16px;
+      margin-top: 10px;
+    }
+    .step-indicator {
+      font-size: 0.8rem;
+      color: #93c5fd;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .step-title {
+      font-size: 1.02rem;
+      font-weight: 700;
+      margin: 0 0 6px;
+    }
+    .step-desc {
+      margin: 0 0 8px;
       color: var(--text);
-      font-size: 0.9rem;
+      font-size: 0.92rem;
     }
-    .change-list li { margin-bottom: 6px; }
+    .step-why {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .guide-item {
+      background: var(--panel-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .guide-item strong {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 4px;
+    }
+    .guide-item span {
+      display: block;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
     .grid-form {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -219,7 +258,11 @@ const demoUIHTML = `<!DOCTYPE html>
       background: var(--accent);
     }
     button:hover { background: var(--accent-hover); }
-    button.secondary { background: #263240; color: var(--text); border: 1px solid var(--border); }
+    button.secondary {
+      background: #263240;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
     button.secondary:hover { background: #303f50; }
     .meta-bar {
       display: flex;
@@ -241,101 +284,192 @@ const demoUIHTML = `<!DOCTYPE html>
     .status-ok { color: var(--ok); font-weight: 700; }
     .status-warn { color: var(--warn); font-weight: 700; }
     .status-err { color: var(--err); font-weight: 700; }
+    .change-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      font-size: 0.9rem;
+    }
+    .change-list li { margin-bottom: 5px; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
       <div>
-        <h1>PulseLedger Playground</h1>
-        <div class="subtitle">Interactive test console &amp; release telemetry for Go Microservices</div>
+        <h1>PulseLedger — Panduan &amp; Playground</h1>
+        <div class="subtitle">Belajar alur transaksi aman, anti-ganda, dan cek risiko langsung dari browser</div>
       </div>
       <div class="version-pill">
-        <span>Release</span>
-        <span class="version-tag" id="headerVersion">v0.2.0</span>
+        <span>Versi</span>
+        <span class="version-tag" id="headerVersion">v0.3.0</span>
         <span style="color: var(--muted);">SemVer</span>
-      </div>
-    </div>
-
-    <div class="topo">
-      <div class="node">
-        <div class="node-title">1. api-gateway (:8080)</div>
-        <div class="node-meta">Entry point, X-Request-ID, 2s timeout, /v1/version</div>
-        <span class="badge">Orchestrator</span>
-      </div>
-      <div class="node">
-        <div class="node-title">2. risk-service (:8081)</div>
-        <div class="node-meta">Threshold check (max 1,000,000)</div>
-        <span class="badge">Policy Guard</span>
-      </div>
-      <div class="node">
-        <div class="node-title">3. ledger-service (:8082)</div>
-        <div class="node-meta">Idempotency key + SQLite persistence</div>
-        <span class="badge">State &amp; Audit</span>
       </div>
     </div>
 
     <div class="card">
       <div class="card-header">
-        <h2 class="card-title" id="releaseTitle">Latest Release: v0.2.0</h2>
-        <span class="badge" id="releaseType">MINOR (Backward-Compatible Feature &amp; Hardening)</span>
+        <h2 class="card-title">Tutorial Langkah demi Langkah (Untuk Pemula / User Awam)</h2>
+        <span class="badge" id="tutorialBadge">Langkah 1 dari 4</span>
       </div>
-      <div class="semver-note" id="semverRule">
-        Versioning rule (MAJOR.MINOR.PATCH): MAJOR = breaking change, MINOR = backward-compatible feature, PATCH = bug fix or operational hardening.
+      <div style="color: var(--muted); font-size: 0.88rem;">
+        Ikuti 4 langkah singkat ini saat pertama kali membuka halaman agar langsung paham fungsi setiap fitur tanpa perlu membaca kode.
       </div>
-      <div id="releaseSummary" style="font-weight: 600; margin-bottom: 6px;">
-        Interactive Web Playground, ledger read endpoints, graceful shutdown, and integration tests.
+
+      <div class="tutorial-box">
+        <div class="step-indicator" id="stepCounter">LANGKAH 1 / 4</div>
+        <h3 class="step-title" id="stepTitle">Cek Saldo Akun Awal</h3>
+        <p class="step-desc" id="stepDesc">Klik tombol "Jalankan Langkah Ini" untuk mengecek saldo akun <strong>acc-101</strong>. Akun baru otomatis mendapat saldo awal 1.000.000 agar bisa langsung diuji.</p>
+        <p class="step-why" id="stepWhy"><strong>Kegunaannya:</strong> Memastikan transaksi punya dana cukup dan saldo tercatat rapi di database sebelum pemotongan dilakukan.</p>
+        <div class="actions">
+          <button type="button" onclick="runCurrentTutorialStep()">Jalankan Langkah Ini</button>
+          <button type="button" class="secondary" onclick="prevTutorialStep()">Langkah Sebelumnya</button>
+          <button type="button" class="secondary" onclick="nextTutorialStep()">Langkah Berikutnya</button>
+        </div>
       </div>
-      <ul class="change-list" id="releaseChanges">
-        <li>Added interactive browser UI at GET / with one-click presets and ledger inspection.</li>
-        <li>Added GET /v1/entries and GET /v1/entries/{idempotency_key} for transaction auditing.</li>
-        <li>Implemented graceful shutdown using signal.NotifyContext and http.Server.Shutdown.</li>
-        <li>Added automated integration tests in integration_test.go using temporary SQLite databases.</li>
-      </ul>
-      <div class="actions" style="margin-top: 14px;">
-        <button type="button" class="secondary" onclick="loadVersionInfo()">Inspect /v1/version JSON</button>
+
+      <div class="guide-grid">
+        <div class="guide-item">
+          <strong>1. Kirim Transfer (Valid)</strong>
+          <span>Memeriksa batas risiko lalu mencatat transaksi &amp; memotong saldo. Jika diklik ulang dengan <em>Idempotency Key</em> yang sama, saldo tidak terpotong dua kali.</span>
+        </div>
+        <div class="guide-item">
+          <strong>2. Cek Saldo &amp; Top-Up</strong>
+          <span>Melihat sisa saldo akun atau menambah saldo (+500.000) kapan saja jika saldo habis saat mencoba skenario transfer.</span>
+        </div>
+        <div class="guide-item">
+          <strong>3. Batas Risiko (High Risk)</strong>
+          <span>Menolak otomatis transfer di atas 1.000.000 sebagai contoh pengamanan transaksi bernilai besar.</span>
+        </div>
+        <div class="guide-item">
+          <strong>4. Riwayat Ledger</strong>
+          <span>Menampilkan daftar transaksi yang sudah tersimpan permanen agar setiap mutasi mudah diaudit.</span>
+        </div>
       </div>
     </div>
 
     <div class="card">
-      <h2 class="card-title" style="margin-bottom: 14px;">Transfer &amp; Idempotency Tester</h2>
+      <h2 class="card-title" style="margin-bottom: 14px;">Panel Uji Coba Transaksi &amp; Saldo</h2>
       <div class="grid-form">
         <div>
-          <label for="idemKey">Idempotency Key</label>
-          <input id="idemKey" type="text" value="tx-demo-001" />
+          <label for="idemKey">Idempotency Key (Kunci Unik Anti-Ganda)</label>
+          <input id="idemKey" type="text" value="tx-tutorial-001" />
         </div>
         <div>
-          <label for="accountId">Account ID</label>
+          <label for="accountId">Account ID (ID Akun)</label>
           <input id="accountId" type="text" value="acc-101" />
         </div>
         <div>
-          <label for="amount">Amount</label>
+          <label for="amount">Amount (Nominal Transfer)</label>
           <input id="amount" type="number" value="250000" />
         </div>
       </div>
 
       <div class="actions">
-        <button type="button" onclick="sendTransfer()">Send Transfer</button>
-        <button type="button" class="secondary" onclick="presetValid()">Preset: Valid (250,000)</button>
-        <button type="button" class="secondary" onclick="presetHighRisk()">Preset: High Risk (5,000,000)</button>
-        <button type="button" class="secondary" onclick="loadLedgerEntries()">View Ledger Entries</button>
+        <button type="button" onclick="sendTransfer()">Kirim Transfer</button>
+        <button type="button" class="secondary" onclick="checkBalance()">Cek Saldo Akun</button>
+        <button type="button" class="secondary" onclick="topUpBalance()">Top-Up +500.000</button>
+        <button type="button" class="secondary" onclick="presetHighRisk()">Simulasi Risiko Tinggi (5.000.000)</button>
+        <button type="button" class="secondary" onclick="loadLedgerEntries()">Lihat Riwayat Ledger</button>
       </div>
     </div>
 
     <div class="card">
       <div class="meta-bar">
-        <div>HTTP Status: <span id="httpStatus">-</span></div>
+        <div>Status HTTP: <span id="httpStatus">-</span></div>
         <div>Request ID: <span id="reqId">-</span></div>
       </div>
-      <pre id="responseBox">Click "Send Transfer" to test the microservices flow, "View Ledger Entries" to inspect persisted records, or "Inspect /v1/version JSON" for release metadata.</pre>
+      <pre id="responseBox">Hasil aksi akan tampil di sini dalam format JSON yang rapi.</pre>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title" id="releaseTitle">Info Versi Terbaru: v0.3.0</h2>
+        <span class="badge" id="releaseType">MINOR (Backward-Compatible Feature &amp; Guided UX)</span>
+      </div>
+      <div style="color: var(--muted); font-size: 0.84rem; margin-bottom: 8px;">
+        Aturan Penomoran Versi (<strong>SemVer 2.0.0</strong>): <strong>MAJOR</strong> = perubahan besar yang mengubah kontrak lama, <strong>MINOR</strong> = fitur baru yang tetap aman untuk versi lama, <strong>PATCH</strong> = perbaikan bug/stabilitas.
+      </div>
+      <div id="releaseSummary" style="font-weight: 600;">
+        Account balance tracking, top-up support, and beginner-friendly step-by-step interactive tutorial.
+      </div>
+      <ul class="change-list" id="releaseChanges">
+        <li>Added account balance tracking with automatic initial balance (1,000,000) and top-up endpoint.</li>
+        <li>Added guided 4-step interactive tutorial on load so first-time users immediately understand every feature.</li>
+        <li>Added plain-language feature guide explaining idempotency, risk checks, and audit history.</li>
+      </ul>
+      <div class="actions" style="margin-top: 12px;">
+        <button type="button" class="secondary" onclick="loadVersionInfo()">Lihat Metadata /v1/version</button>
+      </div>
     </div>
   </div>
 
   <script>
-    function presetValid() {
-      document.getElementById("idemKey").value = "tx-demo-001";
-      document.getElementById("accountId").value = "acc-101";
-      document.getElementById("amount").value = 250000;
+    const tutorialSteps = [
+      {
+        title: "1. Cek Saldo Akun Awal",
+        desc: "Klik \"Jalankan Langkah Ini\" untuk mengecek saldo akun acc-101. Akun baru otomatis mendapat saldo awal 1.000.000 agar bisa langsung dicoba.",
+        why: "Kegunaannya: Memastikan saldo akun cukup sebelum transfer diproses ke buku besar (ledger).",
+        action: async () => {
+          document.getElementById("accountId").value = "acc-101";
+          await checkBalance();
+        }
+      },
+      {
+        title: "2. Kirim Transfer Valid (250.000)",
+        desc: "Klik \"Jalankan Langkah Ini\" untuk mengirim transfer 250.000 dengan kunci tx-tutorial-001. Perhatikan status berubah menjadi COMMITTED dan saldo berkurang.",
+        why: "Kegunaannya: Membuktikan alur lengkap dari pengecekan risiko hingga pencatatan transaksi dan pemotongan saldo.",
+        action: async () => {
+          document.getElementById("idemKey").value = "tx-tutorial-001";
+          document.getElementById("accountId").value = "acc-101";
+          document.getElementById("amount").value = 250000;
+          await sendTransfer();
+        }
+      },
+      {
+        title: "3. Uji Anti-Potong-Ganda (Klik Kirim Ulang)",
+        desc: "Klik \"Jalankan Langkah Ini\" untuk mengirim ulang request yang sama persis (tx-tutorial-001). Perhatikan muncul \"duplicate\": true dan saldo TIDAK terpotong lagi.",
+        why: "Kegunaannya: Menyelamatkan pengguna dari potongan saldo ganda saat sinyal internet putus-nyambung atau tombol ditekan dua kali.",
+        action: async () => {
+          document.getElementById("idemKey").value = "tx-tutorial-001";
+          document.getElementById("accountId").value = "acc-101";
+          document.getElementById("amount").value = 250000;
+          await sendTransfer();
+        }
+      },
+      {
+        title: "4. Uji Penolakan Risiko Tinggi (5.000.000)",
+        desc: "Klik \"Jalankan Langkah Ini\" untuk mencoba transfer 5.000.000. Sistem akan menolak otomatis (REJECTED) karena melebihi batas risiko aman (1.000.000).",
+        why: "Kegunaannya: Menunjukkan pemisahan layanan pengecekan risiko agar transaksi di luar batas aman dicegah sebelum masuk ledger.",
+        action: async () => {
+          presetHighRisk();
+          await sendTransfer();
+        }
+      }
+    ];
+
+    let currentStepIndex = 0;
+
+    function renderTutorialStep() {
+      const step = tutorialSteps[currentStepIndex];
+      document.getElementById("tutorialBadge").textContent = "Langkah " + (currentStepIndex + 1) + " dari " + tutorialSteps.length;
+      document.getElementById("stepCounter").textContent = "LANGKAH " + (currentStepIndex + 1) + " / " + tutorialSteps.length;
+      document.getElementById("stepTitle").textContent = step.title;
+      document.getElementById("stepDesc").textContent = step.desc;
+      document.getElementById("stepWhy").innerHTML = step.why;
+    }
+
+    async function runCurrentTutorialStep() {
+      await tutorialSteps[currentStepIndex].action();
+    }
+
+    function nextTutorialStep() {
+      currentStepIndex = (currentStepIndex + 1) % tutorialSteps.length;
+      renderTutorialStep();
+    }
+
+    function prevTutorialStep() {
+      currentStepIndex = (currentStepIndex - 1 + tutorialSteps.length) % tutorialSteps.length;
+      renderTutorialStep();
     }
 
     function presetHighRisk() {
@@ -367,19 +501,78 @@ const demoUIHTML = `<!DOCTYPE html>
       }
     }
 
-    async function loadVersionInfo() {
-      const statusEl = document.getElementById("httpStatus");
-      statusEl.className = "";
-      statusEl.textContent = "Loading...";
+    async function checkBalance() {
+      const accId = encodeURIComponent(document.getElementById("accountId").value.trim() || "acc-101");
+      document.getElementById("httpStatus").textContent = "Loading...";
+      try {
+        const res = await fetch("/v1/accounts/" + accId);
+        const text = await res.text();
+        renderResponse(res.status, res.statusText, "account-balance", text);
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err));
+      }
+    }
 
+    async function topUpBalance() {
+      const payload = {
+        account_id: document.getElementById("accountId").value.trim() || "acc-101",
+        amount: 500000
+      };
+      document.getElementById("httpStatus").textContent = "Topping up...";
+      try {
+        const res = await fetch("/v1/accounts/topup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const text = await res.text();
+        renderResponse(res.status, res.statusText, "account-topup", text);
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err));
+      }
+    }
+
+    async function sendTransfer() {
+      const payload = {
+        idempotency_key: document.getElementById("idemKey").value.trim(),
+        account_id: document.getElementById("accountId").value.trim(),
+        amount: Number(document.getElementById("amount").value)
+      };
+      document.getElementById("httpStatus").textContent = "Sending...";
+      try {
+        const res = await fetch("/v1/transfers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const reqId = res.headers.get("X-Request-Id") || "-";
+        const text = await res.text();
+        renderResponse(res.status, res.statusText, reqId, text);
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err));
+      }
+    }
+
+    async function loadLedgerEntries() {
+      document.getElementById("httpStatus").textContent = "Loading...";
+      try {
+        const res = await fetch("/v1/entries");
+        const text = await res.text();
+        renderResponse(res.status, res.statusText, "direct-ledger", text);
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err));
+      }
+    }
+
+    async function loadVersionInfo() {
+      document.getElementById("httpStatus").textContent = "Loading...";
       try {
         const res = await fetch("/v1/version");
         const text = await res.text();
         const data = JSON.parse(text);
-
         if (data.latest_release) {
           document.getElementById("headerVersion").textContent = data.latest_release.version;
-          document.getElementById("releaseTitle").textContent = "Latest Release: " + data.latest_release.version;
+          document.getElementById("releaseTitle").textContent = "Info Versi Terbaru: " + data.latest_release.version;
           document.getElementById("releaseType").textContent = data.latest_release.type;
           document.getElementById("releaseSummary").textContent = data.latest_release.summary;
 
@@ -397,45 +590,7 @@ const demoUIHTML = `<!DOCTYPE html>
       }
     }
 
-    async function sendTransfer() {
-      const payload = {
-        idempotency_key: document.getElementById("idemKey").value.trim(),
-        account_id: document.getElementById("accountId").value.trim(),
-        amount: Number(document.getElementById("amount").value)
-      };
-
-      const statusEl = document.getElementById("httpStatus");
-      statusEl.className = "";
-      statusEl.textContent = "Sending...";
-
-      try {
-        const res = await fetch("/v1/transfers", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const reqId = res.headers.get("X-Request-Id") || "-";
-        const text = await res.text();
-        renderResponse(res.status, res.statusText, reqId, text);
-      } catch (err) {
-        renderResponse(0, "Network Error", "-", String(err));
-      }
-    }
-
-    async function loadLedgerEntries() {
-      const statusEl = document.getElementById("httpStatus");
-      statusEl.className = "";
-      statusEl.textContent = "Loading...";
-
-      try {
-        const res = await fetch("/v1/entries");
-        const text = await res.text();
-        renderResponse(res.status, res.statusText, "direct-ledger", text);
-      } catch (err) {
-        renderResponse(0, "Network Error", "-", String(err));
-      }
-    }
-
+    renderTutorialStep();
     loadVersionInfo();
   </script>
 </body>
@@ -475,6 +630,61 @@ func main() {
 			LatestRelease:  releases[0],
 			Releases:       releases,
 		})
+	})
+
+	mux.HandleFunc("GET /v1/accounts/{account_id}", func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("account_id")
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, ledgerURL+"/v1/accounts/"+accountID, nil)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed creating upstream request"})
+			return
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			logger.Error("ledger account lookup failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf.Bytes())
+	})
+
+	mux.HandleFunc("POST /v1/accounts/topup", func(w http.ResponseWriter, r *http.Request) {
+		var req TopUpRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
+			return
+		}
+		body, err := json.Marshal(req)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed encoding payload"})
+			return
+		}
+		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, ledgerURL+"/v1/accounts/topup", bytes.NewReader(body))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed creating upstream request"})
+			return
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+
+		resp, err := httpClient.Do(httpReq)
+		if err != nil {
+			logger.Error("ledger topup failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf.Bytes())
 	})
 
 	mux.HandleFunc("GET /v1/entries", func(w http.ResponseWriter, r *http.Request) {
