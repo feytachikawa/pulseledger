@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.7.2"
+	serviceVersion = "0.7.3"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -62,6 +62,29 @@ type RiskEvalResponse struct {
 
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
+		{
+			Version: "v0.7.3",
+			TypeID:  "PATCH — Tutorial Arah Klik, Konfirmasi & Scroll Settle, Sort/Filter Audit & Konteks Risiko",
+			TypeEN:  "PATCH — Action-Guided Walkthrough, Settle Confirm & Scroll, Audit Sort/Filters & Risk Context",
+			ID: LocalizedRelease{
+				Summary: "Mengubah tutorial sekali jalan menjadi panduan klik tombol/aksi langsung, menambahkan konfirmasi + auto-scroll ke Neraca pada Settle Clearing, menyempurnakan filter & sort klik kolom di Buku Besar Audit, serta memperbaiki konteks nominal < 1.000.000 pada preset risiko.",
+				Changes: []string{
+					"Tutorial sekali jalan mengarahkan pengguna menekan tombol/aksi terkait dengan highlight target dan panel panduan interaktif (bukan sekadar popup dialog).",
+					"Menambahkan dialog konfirmasi pada Settle Clearing (1000 → 1010) dan otomatis scroll ke tabel Neraca Saldo setelah selesai.",
+					"Mengganti ID Baris menjadi No. di Buku Besar Audit, menambah urutan Terbaru/Terlama, filter Nama Akun, serta sort ASC/DESC/Default saat header kolom diklik.",
+					"Menyesuaikan pesan konfirmasi preset risiko bila nominal diatur di bawah 1.000.000 agar tidak menyesatkan.",
+				},
+			},
+			EN: LocalizedRelease{
+				Summary: "Turns auto walkthrough into action-guided button/control prompts, adds confirmation + auto-scroll to Trial Balance on Settle Clearing, adds column-click ASC/DESC/reset sorting & account/order filters in Ledger Audit, and fixes < 1,000,000 risk preset wording.",
+				Changes: []string{
+					"Walkthrough guides users to click target buttons/controls with highlight focus instead of passive explanation popups.",
+					"Added confirmation modal for Settle Clearing (1000 → 1010) and automatic scroll to the Trial Balance table upon completion.",
+					"Replaced Line ID with No. in Ledger Audit, added Newest/Oldest order and Account Name filters, and enabled 3-state (ASC/DESC/Default) column header sorting.",
+					"Adjusted risk preset modal wording when amount is below 1,000,000 so it remains accurate.",
+				},
+			},
+		},
 		{
 			Version: "v0.7.2",
 			TypeID:  "PATCH — Highlight Walkthrough, Format WIB, Scroll JSON & Paginasi Audit (10 Row)",
@@ -370,7 +393,8 @@ const demoUIHTML = `<!DOCTYPE html>
     }
     .tour-highlight {
       border-color: #60a5fa !important;
-      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28) !important;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35) !important;
+      outline: 2px solid #93c5fd !important;
       scroll-margin-top: 84px;
     }
     .card-header {
@@ -409,6 +433,17 @@ const demoUIHTML = `<!DOCTYPE html>
     .step-title { font-size: 1.03rem; font-weight: 700; margin: 0 0 6px; }
     .step-desc, .step-why { margin: 0 0 8px; font-size: 0.9rem; }
     .step-why { color: var(--muted); }
+    .guide-prompt {
+      margin-top: 10px;
+      padding: 11px 13px;
+      border-radius: 8px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      font-size: 0.88rem;
+      color: #dbeafe;
+      display: none;
+    }
+    .guide-prompt.active { display: block; }
     .step-log {
       margin-top: 12px;
       padding: 10px 12px;
@@ -519,6 +554,16 @@ const demoUIHTML = `<!DOCTYPE html>
       white-space: nowrap;
     }
     th { color: var(--muted); font-weight: 600; background: var(--panel-soft); }
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+    }
+    th.sortable:hover { color: var(--text); background: #1a2430; }
+    .sort-ind {
+      margin-left: 4px;
+      font-size: 0.74rem;
+      color: #93c5fd;
+    }
     .pagination-bar {
       display: flex;
       flex-wrap: wrap;
@@ -624,7 +669,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div class="version-pill">
           <span id="versionLabel"></span>
-          <span class="version-tag" id="headerVersion">v0.7.2</span>
+          <span class="version-tag" id="headerVersion">v0.7.3</span>
           <span style="color: var(--muted);">SemVer</span>
         </div>
       </div>
@@ -649,9 +694,10 @@ const demoUIHTML = `<!DOCTYPE html>
         <h3 class="step-title" id="stepTitle"></h3>
         <p class="step-desc" id="stepDesc"></p>
         <p class="step-why" id="stepWhy"></p>
+        <div class="guide-prompt" id="guidePromptBox"></div>
         <div class="actions">
           <button type="button" class="action-btn" id="btnRunStep" onclick="runCurrentTutorialStep()"></button>
-          <button type="button" class="action-btn secondary" id="btnAutoWalkthrough" onclick="runFullWalkthrough()"></button>
+          <button type="button" class="action-btn secondary" id="btnAutoWalkthrough" onclick="startGuidedWalkthrough()"></button>
           <button type="button" class="action-btn secondary" id="btnPrevStep" onclick="prevTutorialStep()"></button>
           <button type="button" class="action-btn secondary" id="btnNextStep" onclick="nextTutorialStep()"></button>
         </div>
@@ -679,7 +725,7 @@ const demoUIHTML = `<!DOCTYPE html>
       <div class="actions">
         <button type="button" class="action-btn" id="btnSendTransfer" onclick="sendTransfer()"></button>
         <button type="button" class="action-btn secondary" id="btnCheckBalance" onclick="checkBalance()"></button>
-        <button type="button" class="action-btn secondary" id="btnSettleClearing" onclick="settleClearing()"></button>
+        <button type="button" class="action-btn secondary" id="btnSettleClearing" onclick="requestSettleConfirm()"></button>
       </div>
 
       <div class="sub-panel" id="riskTopupPanel">
@@ -762,6 +808,19 @@ const demoUIHTML = `<!DOCTYPE html>
 
       <div class="grid-form">
         <div>
+          <label for="orderFilter" id="labelOrderFilter"></label>
+          <select id="orderFilter" onchange="onAuditFilterChange()">
+            <option value="NEWEST" id="optOrderNewest"></option>
+            <option value="OLDEST" id="optOrderOldest"></option>
+          </select>
+        </div>
+        <div>
+          <label for="accountFilter" id="labelAccountFilter"></label>
+          <select id="accountFilter" onchange="onAuditFilterChange()">
+            <option value="ALL" id="optAccAll"></option>
+          </select>
+        </div>
+        <div>
           <label for="sideFilter" id="labelSideFilter"></label>
           <select id="sideFilter" onchange="onSideFilterChange()">
             <option value="ALL" id="optSideAll"></option>
@@ -769,6 +828,9 @@ const demoUIHTML = `<!DOCTYPE html>
             <option value="CREDIT" id="optSideCredit"></option>
           </select>
         </div>
+      </div>
+
+      <div class="grid-form">
         <div>
           <label for="fromDate" id="labelFromDate"></label>
           <input id="fromDate" type="date" onchange="validateDateInputs()" />
@@ -782,6 +844,7 @@ const demoUIHTML = `<!DOCTYPE html>
       <div class="actions">
         <button type="button" class="action-btn" id="btnFilterRange" onclick="loadLedgerEntries(false)"></button>
         <button type="button" class="action-btn secondary" id="btnAllTime" onclick="loadLedgerEntries(true)"></button>
+        <button type="button" class="action-btn secondary" id="btnResetSort" onclick="resetAuditSort()"></button>
       </div>
 
       <div class="validation-msg" id="auditValidation"></div>
@@ -791,15 +854,15 @@ const demoUIHTML = `<!DOCTYPE html>
         <table>
           <thead>
             <tr>
-              <th id="thId"></th>
-              <th id="thType"></th>
-              <th id="thSide"></th>
-              <th id="thAccount"></th>
-              <th id="thAccountName"></th>
-              <th id="thAmount"></th>
-              <th id="thStatus"></th>
-              <th id="thKey"></th>
-              <th id="thTime"></th>
+              <th class="sortable" data-sort="no" onclick="toggleColumnSort('no')" id="thNo"></th>
+              <th class="sortable" data-sort="entry_type" onclick="toggleColumnSort('entry_type')" id="thType"></th>
+              <th class="sortable" data-sort="side" onclick="toggleColumnSort('side')" id="thSide"></th>
+              <th class="sortable" data-sort="account_id" onclick="toggleColumnSort('account_id')" id="thAccount"></th>
+              <th class="sortable" data-sort="account_name" onclick="toggleColumnSort('account_name')" id="thAccountName"></th>
+              <th class="sortable" data-sort="amount" onclick="toggleColumnSort('amount')" id="thAmount"></th>
+              <th class="sortable" data-sort="status" onclick="toggleColumnSort('status')" id="thStatus"></th>
+              <th class="sortable" data-sort="idempotency_key" onclick="toggleColumnSort('idempotency_key')" id="thKey"></th>
+              <th class="sortable" data-sort="created_at" onclick="toggleColumnSort('created_at')" id="thTime"></th>
             </tr>
           </thead>
           <tbody id="ledgerTableBody"></tbody>
@@ -843,27 +906,30 @@ const demoUIHTML = `<!DOCTYPE html>
         appSubtitle: "Sistem microservices Go dengan kaidah double-entry global, settlement kliring, rekonsiliasi saldo, cek risiko & anti-ganda",
         versionLabel: "Versi Aktif",
         tutorialSectionTitle: "Tutorial Interaktif Langkah demi Langkah (Untuk Orang Awam)",
-        tutorialIntro: "Jalankan satu per satu atau klik \"Jalankan Sekali Jalan (Otomatis)\" untuk auto-scroll, menyorot elemen target, dan membuka penjelasan bahasa awam.",
+        tutorialIntro: "Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk panduan terarah yang menyiapkan nilai, menyorot tombol target, dan mengarahkan Anda menekan aksi terkait.",
         btnRunStep: "Jalankan Langkah Ini",
         btnAutoWalkthrough: "Jalankan Sekali Jalan (Otomatis)",
         btnPrevStep: "Sebelumnya",
         btnNextStep: "Berikutnya",
-        walkthroughIdle: "Siap dijalankan. Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk simulasi terpandu dengan highlight target.",
-        walkthroughRunning: function(idx, total, title) {
-          return "Mode otomatis (" + idx + "/" + total + "): " + title;
+        walkthroughIdle: "Siap dijalankan. Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk panduan klik tombol/aksi secara berurutan.",
+        walkthroughGuided: function(idx, total, title) {
+          return "Panduan aktif (" + idx + "/" + total + "): " + title;
         },
-        walkthroughDone: "Tutorial otomatis selesai! Jurnal ganda, settlement, rekonsiliasi, dan neraca saldo sudah terverifikasi.",
+        walkthroughDone: "Panduan selesai! Anda sudah mencoba cek saldo, transfer, anti-ganda, serta evaluasi risiko & neraca.",
+        guideBtnAction: "Klik Aksi yang Disorot",
+        guideBtnNext: "Lanjut ke Langkah Berikutnya",
+        guideBtnStop: "Keluar dari Panduan",
         testerTitle: "Panel Transaksi, Saldo, Settlement Kliring, Top-Up & Batas Risiko",
         labelIdemKey: "Idempotency Key (Kunci Anti-Potong-Ganda)",
         labelAccountId: "Account ID",
         labelAmount: "Nominal Transfer",
         labelTopupAmount: "Nominal Top-Up (Pilih Sendiri)",
-        labelHighRiskAmount: "Nominal Batas Risiko Tinggi (Atur Sendiri)",
+        labelHighRiskAmount: "Nominal Uji Risiko (Atur Sendiri)",
         btnSendTransfer: "Kirim Transfer",
         btnCheckBalance: "Cek Saldo Akun",
         btnSettleClearing: "Settle Clearing (1000 → 1010)",
         btnTopUp: "Top-Up Saldo (Konfirmasi)",
-        btnHighRisk: "Terapkan Preset Risiko Tinggi (Konfirmasi)",
+        btnHighRisk: "Uji Preset Risiko (Konfirmasi)",
         errInvalidAccount: "Account ID wajib diisi dan tidak boleh kosong.",
         errInvalidKey: "Idempotency Key wajib diisi agar transaksi aman dari duplikasi.",
         errInvalidAmount: "Nominal harus berupa angka valid lebih besar dari 0.",
@@ -895,7 +961,12 @@ const demoUIHTML = `<!DOCTYPE html>
         thTbCreditBal: "Saldo CREDIT",
         thTbRecon: "Rekonsiliasi",
         auditTitle: "Buku Besar Audit (Jurnal Ganda DEBIT & CREDIT)",
-        auditDesc: "Menampilkan baris jurnal ganda asli (DEBIT dan CREDIT) maksimal 10 baris per halaman dengan format waktu WIB.",
+        auditDesc: "Menampilkan baris jurnal ganda asli (DEBIT dan CREDIT) maksimal 10 baris per halaman. Klik judul kolom untuk mengurutkan (ASC / DESC / Default).",
+        labelOrderFilter: "Urutan Data (Terbaru / Terlama)",
+        optOrderNewest: "Terbaru ke Terlama",
+        optOrderOldest: "Terlama ke Terbaru",
+        labelAccountFilter: "Filter Nama Akun",
+        optAccAll: "Semua Akun",
         labelSideFilter: "Filter Sisi Jurnal",
         optSideAll: "Keduanya (DEBIT & CREDIT)",
         optSideDebit: "Khusus DEBIT",
@@ -904,12 +975,13 @@ const demoUIHTML = `<!DOCTYPE html>
         labelToDate: "Sampai Tanggal (Akhir)",
         btnFilterRange: "Tampilkan Rentang Tanggal",
         btnAllTime: "Seluruh Waktu (Awal s.d. Saat Ini)",
+        btnResetSort: "Reset Urutan Kolom",
         btnPrevPage: "Previous (Sebelumnya)",
         btnNextPage: "Next (Berikutnya)",
         auditPageText: function(page, totalPages, totalRows) {
           return "Halaman " + page + " dari " + totalPages + " (Maks. 10 baris/hal • Total " + totalRows + " baris)";
         },
-        thId: "ID Baris",
+        thNo: "No.",
         thType: "Jenis",
         thSide: "Sisi Jurnal",
         thAccount: "Kode Akun",
@@ -923,46 +995,56 @@ const demoUIHTML = `<!DOCTYPE html>
         semverExplanation: "Kaedah SemVer (MAJOR.MINOR.PATCH): MAJOR = perubahan besar/breaking, MINOR = fitur baru kompatibel, PATCH = perbaikan bug/stabilitas. Riwayat versi lama tetap ditampilkan.",
         modalYes: "Ya, Lanjutkan",
         modalNo: "Tidak / Batal",
-        modalNext: "Lanjut ke Langkah Berikutnya",
-        modalFinish: "Selesai",
+        confirmSettleTitle: "Konfirmasi Settlement Kliring (1000 → 1010)",
+        confirmSettleBody: "Apakah Anda yakin ingin memindahkan saldo pos kliring (1000) ke rekening penyelesaian (1010 SETTLEMENT_BANK)?",
+        confirmSettleNote: "Setelah settlement selesai, tampilan akan otomatis di-scroll ke tabel Neraca Saldo.",
         confirmTopupTitle: "Konfirmasi Top-Up Saldo",
         confirmTopupBody: function(acc, amt) {
           return "Apakah Anda yakin ingin melakukan TOP-UP sebesar " + Number(amt).toLocaleString("id-ID") + " ke akun " + acc + "?";
         },
         confirmTopupNote: "Jurnal ganda akan mencatat DEBIT pada akun tujuan (ASSET) dan CREDIT pada akun 3000 (EQUITY_TOPUP) secara seimbang.",
-        confirmRiskTitle: "Konfirmasi Preset Risiko Tinggi",
+        confirmRiskTitle: "Konfirmasi Uji Nominal Risiko",
         confirmRiskBody: function(acc, amt) {
-          return "Apakah Anda yakin ingin mengatur & menguji nominal risiko tinggi sebesar " + Number(amt).toLocaleString("id-ID") + " pada akun " + acc + "?";
+          return "Apakah Anda yakin ingin menguji transfer sebesar " + Number(amt).toLocaleString("id-ID") + " pada akun " + acc + "?";
         },
-        confirmRiskNote: "Nominal di atas batas aman (1.000.000) akan ditolak otomatis oleh risk-service (422 REJECTED).",
+        confirmRiskNoteHigh: function(threshold) {
+          return "Nominal di atas batas risiko aman (" + Number(threshold).toLocaleString("id-ID") + ") akan ditolak otomatis oleh risk-service (422 REJECTED).";
+        },
+        confirmRiskNoteLow: function(amt, threshold) {
+          return "Catatan: Nominal " + Number(amt).toLocaleString("id-ID") + " berada di bawah batas risiko (" + Number(threshold).toLocaleString("id-ID") + "), sehingga tidak otomatis ditolak oleh aturan batas risiko tinggi.";
+        },
         steps: [
           {
             scrollTargetId: "sectionTester",
             highlightTargetId: "btnCheckBalance",
-            title: "Langkah 1: Cek Saldo Akun Awal",
-            desc: "Sistem memeriksa saldo akun acc-101 dan mencatat jurnal pembukaan seimbang jika baru pertama kali diakses.",
-            why: "Penjelasan awam: Seperti mengecek saldo rekening sebelum bertransaksi agar kita tahu dana mencukupi."
+            title: "Langkah 1: Tekan \"Cek Saldo Akun\"",
+            desc: "Account ID sudah diatur ke acc-101. Silakan tekan tombol \"Cek Saldo Akun\" yang sedang disorot untuk memeriksa saldo awal.",
+            why: "Penjelasan awam: Seperti mengecek saldo rekening sebelum bertransaksi agar kita tahu dana mencukupi.",
+            guideInstruction: "Arahkan perhatian ke tombol \"Cek Saldo Akun\" yang menyala biru, lalu klik tombol tersebut (atau klik \"Klik Aksi yang Disorot\")."
           },
           {
             scrollTargetId: "sectionTester",
             highlightTargetId: "btnSendTransfer",
-            title: "Langkah 2: Kirim Transfer Valid (COMMITTED)",
-            desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru sehingga tercatat COMMITTED dan jurnal ganda seimbang ke pos kliring 1000.",
-            why: "Penjelasan awam: Transfer sah mencatat CREDIT pada akun pengirim dan DEBIT pada akun kliring (1000) dengan nilai sama."
+            title: "Langkah 2: Tekan \"Kirim Transfer\" (Nominal 250.000)",
+            desc: "Kunci idempotency baru dan nominal 250.000 sudah disiapkan. Klik tombol \"Kirim Transfer\" untuk mencatat transaksi COMMITTED.",
+            why: "Penjelasan awam: Transfer sah mencatat CREDIT pada akun pengirim dan DEBIT pada akun kliring (1000) dengan nilai sama.",
+            guideInstruction: "Klik tombol \"Kirim Transfer\" yang sedang disorot untuk mengirim transfer 250.000."
           },
           {
             scrollTargetId: "sectionTester",
-            highlightTargetId: "idemKey",
-            title: "Langkah 3: Uji Anti-Potong-Ganda (Idempotency)",
-            desc: "Sistem mengirim ulang request dengan kunci yang sama persis. Hasilnya \"duplicate\": true tanpa mencatat jurnal ganda baru.",
-            why: "Penjelasan awam: Jika koneksi terputus lalu klik kirim ulang, pembukuan tidak akan menduplikasi transaksi."
+            highlightTargetId: "btnSendTransfer",
+            title: "Langkah 3: Klik \"Kirim Transfer\" Lagi untuk Uji Anti-Ganda",
+            desc: "Idempotency Key dikembalikan ke kunci yang sama persis. Klik \"Kirim Transfer\" dan perhatikan \"duplicate\": true.",
+            why: "Penjelasan awam: Jika koneksi terputus lalu klik kirim ulang, pembukuan tidak akan menduplikasi transaksi.",
+            guideInstruction: "Klik tombol \"Kirim Transfer\" untuk membuktikan request dengan kunci yang sama tidak digandakan."
           },
           {
             scrollTargetId: "sectionSmartSummary",
-            highlightTargetId: "sectionSmartSummary",
-            title: "Langkah 4: Uji Risiko Tinggi, Summary AI, Neraca & Rekonsiliasi",
-            desc: "Sistem menguji nominal risiko tinggi (5.000.000), lalu memperbarui Summary Interaktif, Neraca Saldo, Rekonsiliasi, dan Buku Besar.",
-            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara neraca saldo dan rekonsiliasi memastikan pembukuan akurat."
+            highlightTargetId: "btnGenerateSummary",
+            title: "Langkah 4: Klik \"Generate Ulang Summary\" untuk Memperbarui Ringkasan & Neraca",
+            desc: "Periksa ringkasan Cashflow, Rekonsiliasi, dan Neraca Saldo, lalu klik \"Generate Ulang Summary\" untuk menarik data terbaru.",
+            why: "Penjelasan awam: Memastikan ringkasan dan neraca saldo selalu sinkron dengan mutasi jurnal terbaru.",
+            guideInstruction: "Klik \"Generate Ulang Summary\" yang disorot untuk menyegarkan ringkasan, neraca saldo, dan buku besar."
           }
         ],
         summarize: function(status, data, actionType) {
@@ -997,27 +1079,30 @@ const demoUIHTML = `<!DOCTYPE html>
         appSubtitle: "Go microservices system with global double-entry standards, clearing settlement, balance reconciliation, risk checks & idempotency",
         versionLabel: "Active Release",
         tutorialSectionTitle: "Interactive Step-by-Step Walkthrough (Beginner-Friendly)",
-        tutorialIntro: "Run step by step or click \"Run Full Walkthrough (Auto)\" to auto-scroll, highlight target controls, and read plain-language explanations.",
+        tutorialIntro: "Click \"Run Full Walkthrough (Auto)\" for an action-guided run that prepares inputs, highlights target controls, and prompts you to click the action.",
         btnRunStep: "Run This Step",
         btnAutoWalkthrough: "Run Full Walkthrough (Auto)",
         btnPrevStep: "Previous",
         btnNextStep: "Next",
-        walkthroughIdle: "Ready. Click \"Run Full Walkthrough (Auto)\" for a guided run with target highlights.",
-        walkthroughRunning: function(idx, total, title) {
-          return "Auto walkthrough (" + idx + "/" + total + "): " + title;
+        walkthroughIdle: "Ready. Click \"Run Full Walkthrough (Auto)\" for a guided button-by-button walkthrough.",
+        walkthroughGuided: function(idx, total, title) {
+          return "Guided mode (" + idx + "/" + total + "): " + title;
         },
-        walkthroughDone: "Walkthrough finished! Double-entry journals, settlement, reconciliation, and Trial Balance are verified.",
+        walkthroughDone: "Walkthrough finished! You checked balance, sent a transfer, tested idempotency, and refreshed summary & trial balance.",
+        guideBtnAction: "Click Highlighted Action",
+        guideBtnNext: "Next Step",
+        guideBtnStop: "Exit Guide",
         testerTitle: "Transfer, Balance, Clearing Settlement, Top-Up & Risk Panel",
         labelIdemKey: "Idempotency Key (Deduplication Key)",
         labelAccountId: "Account ID",
         labelAmount: "Transfer Amount",
         labelTopupAmount: "Top-Up Amount (Custom)",
-        labelHighRiskAmount: "High-Risk Threshold Amount (Custom)",
+        labelHighRiskAmount: "Risk Test Amount (Custom)",
         btnSendTransfer: "Send Transfer",
         btnCheckBalance: "Check Balance",
         btnSettleClearing: "Settle Clearing (1000 → 1010)",
         btnTopUp: "Top-Up Balance (Confirm)",
-        btnHighRisk: "Apply High-Risk Preset (Confirm)",
+        btnHighRisk: "Test Risk Preset (Confirm)",
         errInvalidAccount: "Account ID is required and cannot be blank.",
         errInvalidKey: "Idempotency Key is required to prevent duplicate postings.",
         errInvalidAmount: "Amount must be a valid positive number greater than 0.",
@@ -1049,7 +1134,12 @@ const demoUIHTML = `<!DOCTYPE html>
         thTbCreditBal: "Credit Balance",
         thTbRecon: "Reconciliation",
         auditTitle: "Ledger Audit Book (Balanced DEBIT & CREDIT)",
-        auditDesc: "Shows actual double-entry journal legs (DEBIT and CREDIT) up to 10 rows per page with WIB timestamps.",
+        auditDesc: "Shows actual double-entry journal legs (DEBIT and CREDIT) up to 10 rows per page. Click any column header to sort (ASC / DESC / Default).",
+        labelOrderFilter: "Row Order (Newest / Oldest)",
+        optOrderNewest: "Newest to Oldest",
+        optOrderOldest: "Oldest to Newest",
+        labelAccountFilter: "Filter Account Name",
+        optAccAll: "All Accounts",
         labelSideFilter: "Journal Side Filter",
         optSideAll: "Both (DEBIT & CREDIT)",
         optSideDebit: "DEBIT Only",
@@ -1058,12 +1148,13 @@ const demoUIHTML = `<!DOCTYPE html>
         labelToDate: "To Date (End)",
         btnFilterRange: "Apply Date Range",
         btnAllTime: "All Time (Inception to Now)",
+        btnResetSort: "Reset Column Sort",
         btnPrevPage: "Previous",
         btnNextPage: "Next",
         auditPageText: function(page, totalPages, totalRows) {
           return "Page " + page + " of " + totalPages + " (Max 10 rows/page • Total " + totalRows + " rows)";
         },
-        thId: "Line ID",
+        thNo: "No.",
         thType: "Type",
         thSide: "Journal Side",
         thAccount: "Account ID",
@@ -1077,46 +1168,56 @@ const demoUIHTML = `<!DOCTYPE html>
         semverExplanation: "SemVer rule (MAJOR.MINOR.PATCH): MAJOR = breaking change, MINOR = backward-compatible feature, PATCH = bug fix or stability improvement. Older releases stay visible.",
         modalYes: "Yes, Proceed",
         modalNo: "No / Cancel",
-        modalNext: "Next Step",
-        modalFinish: "Finish",
+        confirmSettleTitle: "Confirm Clearing Settlement (1000 → 1010)",
+        confirmSettleBody: "Are you sure you want to settle clearing account (1000) into settlement account (1010 SETTLEMENT_BANK)?",
+        confirmSettleNote: "After settlement completes, the view will automatically scroll to the Trial Balance table.",
         confirmTopupTitle: "Confirm Balance Top-Up",
         confirmTopupBody: function(acc, amt) {
           return "Are you sure you want to TOP-UP " + Number(amt).toLocaleString("en-US") + " to account " + acc + "?";
         },
         confirmTopupNote: "Double-entry booking posts DEBIT to the target account (ASSET) and CREDIT to account 3000 (EQUITY_TOPUP) with equal amount.",
-        confirmRiskTitle: "Confirm High-Risk Preset",
+        confirmRiskTitle: "Confirm Risk Amount Test",
         confirmRiskBody: function(acc, amt) {
-          return "Are you sure you want to apply & test high-risk amount " + Number(amt).toLocaleString("en-US") + " on account " + acc + "?";
+          return "Are you sure you want to test a transfer of " + Number(amt).toLocaleString("en-US") + " on account " + acc + "?";
         },
-        confirmRiskNote: "Amounts above safe threshold (1,000,000) are rejected automatically by risk-service (422 REJECTED).",
+        confirmRiskNoteHigh: function(threshold) {
+          return "Amounts above safe threshold (" + Number(threshold).toLocaleString("en-US") + ") are rejected automatically by risk-service (422 REJECTED).";
+        },
+        confirmRiskNoteLow: function(amt, threshold) {
+          return "Note: Amount " + Number(amt).toLocaleString("en-US") + " is below the high-risk threshold (" + Number(threshold).toLocaleString("en-US") + "), so it will not be auto-rejected by high-risk policy.";
+        },
         steps: [
           {
             scrollTargetId: "sectionTester",
             highlightTargetId: "btnCheckBalance",
-            title: "Step 1: Check Initial Account Balance",
-            desc: "Checks balance for acc-101 and records a balanced opening journal if accessed for the first time.",
-            why: "Plain-language explanation: Like checking your balance first so you know funds are available before a transfer."
+            title: "Step 1: Click \"Check Balance\"",
+            desc: "Account ID is set to acc-101. Click the highlighted \"Check Balance\" button to check initial balance.",
+            why: "Plain-language explanation: Like checking your balance first so you know funds are available before a transfer.",
+            guideInstruction: "Look at the highlighted \"Check Balance\" button and click it (or click \"Click Highlighted Action\")."
           },
           {
             scrollTargetId: "sectionTester",
             highlightTargetId: "btnSendTransfer",
-            title: "Step 2: Send Valid Transfer (COMMITTED)",
-            desc: "Sends a 250,000 transfer with a fresh unique key so it commits (COMMITTED) with a balanced double-entry journal to clearing account 1000.",
-            why: "Plain-language explanation: A valid transfer credits the source account and debits clearing account 1000 by the exact same amount."
+            title: "Step 2: Click \"Send Transfer\" (Amount 250,000)",
+            desc: "A fresh idempotency key and 250,000 amount are prepared. Click \"Send Transfer\" to post a COMMITTED transfer.",
+            why: "Plain-language explanation: A valid transfer credits the source account and debits clearing account 1000 by the exact same amount.",
+            guideInstruction: "Click the highlighted \"Send Transfer\" button to submit the 250,000 transfer."
           },
           {
             scrollTargetId: "sectionTester",
-            highlightTargetId: "idemKey",
-            title: "Step 3: Test Idempotency (Duplicate Guard)",
-            desc: "Replays the exact same request key. The response shows \"duplicate\": true without creating a duplicate journal.",
-            why: "Plain-language explanation: If your connection drops and you retry, the system prevents double-posting."
+            highlightTargetId: "btnSendTransfer",
+            title: "Step 3: Click \"Send Transfer\" Again to Test Idempotency",
+            desc: "The idempotency key is restored to the exact same key. Click \"Send Transfer\" and check \"duplicate\": true.",
+            why: "Plain-language explanation: If your connection drops and you retry, the system prevents double-posting.",
+            guideInstruction: "Click \"Send Transfer\" to verify the duplicate key does not create another journal."
           },
           {
             scrollTargetId: "sectionSmartSummary",
-            highlightTargetId: "sectionSmartSummary",
-            title: "Step 4: Test High-Risk Rejection, AI Summary, Trial Balance & Recon",
-            desc: "Tests a high-risk amount (5,000,000), then refreshes Interactive Summary, Trial Balance, Reconciliation, and Ledger Audit.",
-            why: "Plain-language explanation: High-risk transfers are blocked automatically, while Trial Balance and reconciliation verify accounting accuracy."
+            highlightTargetId: "btnGenerateSummary",
+            title: "Step 4: Click \"Regenerate Summary\" to Refresh Summary & Trial Balance",
+            desc: "Review Cashflow, Reconciliation, and Trial Balance, then click \"Regenerate Summary\" to fetch fresh data.",
+            why: "Plain-language explanation: Keeps your summary and trial balance aligned with the latest journal entries.",
+            guideInstruction: "Click the highlighted \"Regenerate Summary\" button to refresh summary, trial balance, and audit rows."
           }
         ],
         summarize: function(status, data, actionType) {
@@ -1135,7 +1236,7 @@ const demoUIHTML = `<!DOCTYPE html>
             if (status === 200 && data) return "Balance for " + data.account_id + " (" + data.account_name + " / " + data.account_type + "): " + Number(data.balance).toLocaleString("en-US") + ".";
           }
           if (actionType === "topup") {
-            if (status === 200 && data) return "Top-Up succeeded with balanced double-entry journal! Balance for " + data.account_id + ": " + Number(data.balance).toLocaleString("en-US") + ".";
+            if (status === 200 && data) return "Top-Up succeeded with balanced double-entry journal! Balance for " + data.account_id + ": " + Number(data.balance).toLocaleString("id-ID") + ".";
           }
           if (actionType === "entries") {
             if (status === 200 && data) return "Ledger Audit loaded " + data.count + " journal lines (filter: " + (data.side_filter || "ALL") + ").";
@@ -1150,7 +1251,10 @@ const demoUIHTML = `<!DOCTYPE html>
 
     let currentLang = "id";
     let currentStepIndex = 0;
+    let guidedModeActive = false;
     let currentAuditPage = 1;
+    let sortCol = null;
+    let sortDir = null; // "asc" | "desc" | null
     let cachedVersionPayload = null;
     let cachedTBPayload = null;
     let cachedEntriesPayload = null;
@@ -1190,6 +1294,12 @@ const demoUIHTML = `<!DOCTYPE html>
       });
     }
 
+    function scrollToElementTop(el, offset) {
+      if (!el) return;
+      const y = el.getBoundingClientRect().top + window.scrollY - (offset || 76);
+      window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+    }
+
     function focusTargetElement(scrollId, highlightId) {
       clearHighlights();
       const hlEl = document.getElementById(highlightId) || document.getElementById(scrollId);
@@ -1198,8 +1308,7 @@ const demoUIHTML = `<!DOCTYPE html>
         hlEl.classList.add("tour-highlight");
       }
       if (scEl) {
-        const y = scEl.getBoundingClientRect().top + window.scrollY - 76;
-        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+        scrollToElementTop(scEl, 76);
       }
     }
 
@@ -1275,42 +1384,6 @@ const demoUIHTML = `<!DOCTYPE html>
       backdrop.classList.add("open");
     }
 
-    function openTutorialFocusModal(stepTitle, stepDesc, stepWhy, isLast, onNext) {
-      const backdrop = document.getElementById("modalBackdrop");
-      document.getElementById("modalTitle").textContent = stepTitle;
-      document.getElementById("modalBody").textContent = stepDesc;
-      document.getElementById("modalNote").textContent = stepWhy;
-
-      const actions = document.getElementById("modalActions");
-      actions.innerHTML = "";
-
-      const btnNext = document.createElement("button");
-      btnNext.type = "button";
-      btnNext.className = "action-btn";
-      btnNext.textContent = isLast ? t().modalFinish : t().modalNext;
-      btnNext.onclick = async function() {
-        closeModal();
-        if (onNext) {
-          await onNext();
-        } else {
-          clearHighlights();
-        }
-      };
-
-      const btnClose = document.createElement("button");
-      btnClose.type = "button";
-      btnClose.className = "action-btn secondary";
-      btnClose.textContent = t().modalNo;
-      btnClose.onclick = function() {
-        closeModal();
-        clearHighlights();
-      };
-
-      actions.appendChild(btnNext);
-      actions.appendChild(btnClose);
-      backdrop.classList.add("open");
-    }
-
     function closeModal() {
       document.getElementById("modalBackdrop").classList.remove("open");
     }
@@ -1324,13 +1397,16 @@ const demoUIHTML = `<!DOCTYPE html>
       renderTutorialStep();
       renderReleases();
       if (cachedTBPayload) renderTrialBalance(cachedTBPayload);
-      if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+      if (cachedEntriesPayload) {
+        populateAccountFilterOptions(cachedEntriesPayload);
+        renderAuditTable(cachedEntriesPayload);
+      }
       generateInteractiveSummary(false);
     }
 
     function applyStaticTranslations() {
       const tr = t();
-      document.title = tr.appTitle + " — v0.7.2";
+      document.title = tr.appTitle + " — v0.7.3";
       document.getElementById("appTitle").textContent = tr.appTitle;
       document.getElementById("appSubtitle").textContent = tr.appSubtitle;
       document.getElementById("versionLabel").textContent = tr.versionLabel;
@@ -1340,7 +1416,9 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("btnAutoWalkthrough").textContent = tr.btnAutoWalkthrough;
       document.getElementById("btnPrevStep").textContent = tr.btnPrevStep;
       document.getElementById("btnNextStep").textContent = tr.btnNextStep;
-      document.getElementById("walkthroughStatus").textContent = tr.walkthroughIdle;
+      if (!guidedModeActive) {
+        document.getElementById("walkthroughStatus").textContent = tr.walkthroughIdle;
+      }
 
       document.getElementById("testerTitle").textContent = tr.testerTitle;
       document.getElementById("labelIdemKey").textContent = tr.labelIdemKey;
@@ -1377,6 +1455,10 @@ const demoUIHTML = `<!DOCTYPE html>
 
       document.getElementById("auditTitle").textContent = tr.auditTitle;
       document.getElementById("auditDesc").textContent = tr.auditDesc;
+      document.getElementById("labelOrderFilter").textContent = tr.labelOrderFilter;
+      document.getElementById("optOrderNewest").textContent = tr.optOrderNewest;
+      document.getElementById("optOrderOldest").textContent = tr.optOrderOldest;
+      document.getElementById("labelAccountFilter").textContent = tr.labelAccountFilter;
       document.getElementById("labelSideFilter").textContent = tr.labelSideFilter;
       document.getElementById("optSideAll").textContent = tr.optSideAll;
       document.getElementById("optSideDebit").textContent = tr.optSideDebit;
@@ -1385,17 +1467,11 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("labelToDate").textContent = tr.labelToDate;
       document.getElementById("btnFilterRange").textContent = tr.btnFilterRange;
       document.getElementById("btnAllTime").textContent = tr.btnAllTime;
+      document.getElementById("btnResetSort").textContent = tr.btnResetSort;
       document.getElementById("btnPrevPage").textContent = tr.btnPrevPage;
       document.getElementById("btnNextPage").textContent = tr.btnNextPage;
-      document.getElementById("thId").textContent = tr.thId;
-      document.getElementById("thType").textContent = tr.thType;
-      document.getElementById("thSide").textContent = tr.thSide;
-      document.getElementById("thAccount").textContent = tr.thAccount;
-      document.getElementById("thAccountName").textContent = tr.thAccountName;
-      document.getElementById("thAmount").textContent = tr.thAmount;
-      document.getElementById("thStatus").textContent = tr.thStatus;
-      document.getElementById("thKey").textContent = tr.thKey;
-      document.getElementById("thTime").textContent = tr.thTime;
+
+      renderAuditHeaders();
 
       document.getElementById("releaseHistoryTitle").textContent = tr.releaseHistoryTitle;
       document.getElementById("btnInspectVersion").textContent = tr.btnInspectVersion;
@@ -1405,6 +1481,30 @@ const demoUIHTML = `<!DOCTYPE html>
       if (!summaryEl.dataset.hasResult) {
         summaryEl.textContent = tr.plainResultDefault;
       }
+    }
+
+    function renderAuditHeaders() {
+      const tr = t();
+      const map = {
+        thNo: { key: "no", label: tr.thNo },
+        thType: { key: "entry_type", label: tr.thType },
+        thSide: { key: "side", label: tr.thSide },
+        thAccount: { key: "account_id", label: tr.thAccount },
+        thAccountName: { key: "account_name", label: tr.thAccountName },
+        thAmount: { key: "amount", label: tr.thAmount },
+        thStatus: { key: "status", label: tr.thStatus },
+        thKey: { key: "idempotency_key", label: tr.thKey },
+        thTime: { key: "created_at", label: tr.thTime }
+      };
+      Object.keys(map).forEach(function(id) {
+        const th = document.getElementById(id);
+        if (!th) return;
+        const info = map[id];
+        let arrow = "";
+        if (sortCol === info.key && sortDir === "asc") arrow = " ▲";
+        else if (sortCol === info.key && sortDir === "desc") arrow = " ▼";
+        th.innerHTML = info.label + '<span class="sort-ind">' + arrow + '</span>';
+      });
     }
 
     async function regenerateSummaryLive() {
@@ -1524,6 +1624,101 @@ const demoUIHTML = `<!DOCTYPE html>
       }
     }
 
+    function prepareStepInputs(idx) {
+      if (idx === 0) {
+        document.getElementById("accountId").value = "acc-101";
+      } else if (idx === 1) {
+        const freshKey = "tx-step2-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+        document.getElementById("idemKey").value = freshKey;
+        document.getElementById("accountId").value = "acc-101";
+        document.getElementById("amount").value = 250000;
+      } else if (idx === 2) {
+        document.getElementById("idemKey").value = idempotencyReplayKey;
+        document.getElementById("accountId").value = "acc-101";
+        document.getElementById("amount").value = 250000;
+      }
+    }
+
+    function renderGuidePrompt() {
+      const box = document.getElementById("guidePromptBox");
+      if (!guidedModeActive) {
+        box.className = "guide-prompt";
+        box.innerHTML = "";
+        return;
+      }
+      const steps = t().steps;
+      const step = steps[currentStepIndex];
+      const isLast = currentStepIndex >= steps.length - 1;
+
+      box.className = "guide-prompt active";
+      box.innerHTML =
+        '<div style="font-weight:700; margin-bottom:6px;">' + step.guideInstruction + '</div>' +
+        '<div class="actions" style="margin-top:8px;">' +
+          '<button type="button" class="action-btn" id="btnGuideTrigger">' + t().guideBtnAction + '</button>' +
+          '<button type="button" class="action-btn secondary" id="btnGuideNext">' + (isLast ? t().walkthroughDone.split("!")[0] : t().guideBtnNext) + '</button>' +
+          '<button type="button" class="action-btn secondary" id="btnGuideStop">' + t().guideBtnStop + '</button>' +
+        '</div>';
+
+      document.getElementById("btnGuideTrigger").onclick = async function() {
+        await triggerStepAction(currentStepIndex);
+      };
+      document.getElementById("btnGuideNext").onclick = function() {
+        if (currentStepIndex < steps.length - 1) {
+          activateGuidedStep(currentStepIndex + 1);
+        } else {
+          stopGuidedWalkthrough(true);
+        }
+      };
+      document.getElementById("btnGuideStop").onclick = function() {
+        stopGuidedWalkthrough(false);
+      };
+    }
+
+    async function triggerStepAction(idx) {
+      if (isBusy) return;
+      isBusy = true;
+      try {
+        if (idx === 0) {
+          await checkBalance();
+        } else if (idx === 1) {
+          await sendTransfer();
+        } else if (idx === 2) {
+          await sendTransfer();
+        } else if (idx === 3) {
+          await regenerateSummaryLive();
+        }
+        if (guidedModeActive) {
+          document.getElementById("walkthroughStatus").textContent =
+            t().walkthroughGuided(idx + 1, t().steps.length, t().steps[idx].title) +
+            " — " + (document.getElementById("plainResultSummary").textContent || "");
+        }
+      } finally {
+        isBusy = false;
+      }
+    }
+
+    function activateGuidedStep(idx) {
+      guidedModeActive = true;
+      currentStepIndex = idx;
+      prepareStepInputs(idx);
+      renderTutorialStep();
+      const step = t().steps[idx];
+      document.getElementById("walkthroughStatus").textContent =
+        t().walkthroughGuided(idx + 1, t().steps.length, step.title);
+      focusTargetElement(step.scrollTargetId, step.highlightTargetId);
+    }
+
+    function startGuidedWalkthrough() {
+      activateGuidedStep(0);
+    }
+
+    function stopGuidedWalkthrough(completed) {
+      guidedModeActive = false;
+      clearHighlights();
+      renderGuidePrompt();
+      document.getElementById("walkthroughStatus").textContent = completed ? t().walkthroughDone : t().walkthroughIdle;
+    }
+
     function renderTutorialStep() {
       const steps = t().steps;
       const step = steps[currentStepIndex];
@@ -1534,90 +1729,51 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("stepTitle").textContent = step.title;
       document.getElementById("stepDesc").textContent = step.desc;
       document.getElementById("stepWhy").textContent = step.why;
-    }
-
-    async function executeStepLogic(idx) {
-      currentStepIndex = idx;
-      renderTutorialStep();
-      const step = t().steps[idx];
-      focusTargetElement(step.scrollTargetId, step.highlightTargetId);
-
-      if (idx === 0) {
-        document.getElementById("accountId").value = "acc-101";
-        await checkBalance();
-      } else if (idx === 1) {
-        const freshKey = "tx-step2-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-        document.getElementById("idemKey").value = freshKey;
-        document.getElementById("accountId").value = "acc-101";
-        document.getElementById("amount").value = 250000;
-        await sendTransfer();
-      } else if (idx === 2) {
-        document.getElementById("idemKey").value = idempotencyReplayKey;
-        document.getElementById("accountId").value = "acc-101";
-        document.getElementById("amount").value = 250000;
-        await sendTransfer();
-      } else if (idx === 3) {
-        const riskVal = Number(document.getElementById("highRiskAmount").value) || 5000000;
-        document.getElementById("idemKey").value = "tx-risk-" + Date.now();
-        document.getElementById("accountId").value = "acc-101";
-        document.getElementById("amount").value = riskVal;
-        await sendTransfer();
-        await refreshAccountingViews();
-      }
-      focusTargetElement(step.scrollTargetId, step.highlightTargetId);
+      renderGuidePrompt();
     }
 
     async function runCurrentTutorialStep() {
-      if (isBusy) return;
-      isBusy = true;
-      try {
-        await executeStepLogic(currentStepIndex);
-      } finally {
-        isBusy = false;
-      }
-    }
-
-    function runFullWalkthrough() {
-      if (isBusy) return;
-      const steps = t().steps;
-      const runStepAt = async function(idx) {
-        if (idx >= steps.length) {
-          isBusy = false;
-          clearHighlights();
-          document.getElementById("walkthroughStatus").textContent = t().walkthroughDone;
-          return;
-        }
-        isBusy = true;
-        document.getElementById("walkthroughStatus").textContent = t().walkthroughRunning(idx + 1, steps.length, steps[idx].title);
-        try {
-          await executeStepLogic(idx);
-        } finally {
-          isBusy = false;
-        }
-        const st = t().steps[idx];
-        openTutorialFocusModal(
-          st.title,
-          st.desc + " | " + (document.getElementById("plainResultSummary").textContent || ""),
-          st.why,
-          idx === steps.length - 1,
-          function() { return runStepAt(idx + 1); }
-        );
-      };
-      runStepAt(0);
+      prepareStepInputs(currentStepIndex);
+      const step = t().steps[currentStepIndex];
+      focusTargetElement(step.scrollTargetId, step.highlightTargetId);
+      await triggerStepAction(currentStepIndex);
     }
 
     function nextTutorialStep() {
-      currentStepIndex = (currentStepIndex + 1) % t().steps.length;
-      renderTutorialStep();
-      const st = t().steps[currentStepIndex];
-      focusTargetElement(st.scrollTargetId, st.highlightTargetId);
+      const nextIdx = (currentStepIndex + 1) % t().steps.length;
+      if (guidedModeActive) {
+        activateGuidedStep(nextIdx);
+      } else {
+        currentStepIndex = nextIdx;
+        prepareStepInputs(currentStepIndex);
+        renderTutorialStep();
+        const st = t().steps[currentStepIndex];
+        focusTargetElement(st.scrollTargetId, st.highlightTargetId);
+      }
     }
 
     function prevTutorialStep() {
-      currentStepIndex = (currentStepIndex - 1 + t().steps.length) % t().steps.length;
-      renderTutorialStep();
-      const st = t().steps[currentStepIndex];
-      focusTargetElement(st.scrollTargetId, st.highlightTargetId);
+      const prevIdx = (currentStepIndex - 1 + t().steps.length) % t().steps.length;
+      if (guidedModeActive) {
+        activateGuidedStep(prevIdx);
+      } else {
+        currentStepIndex = prevIdx;
+        prepareStepInputs(currentStepIndex);
+        renderTutorialStep();
+        const st = t().steps[currentStepIndex];
+        focusTargetElement(st.scrollTargetId, st.highlightTargetId);
+      }
+    }
+
+    function requestSettleConfirm() {
+      openConfirmModal(
+        t().confirmSettleTitle,
+        t().confirmSettleBody,
+        t().confirmSettleNote,
+        async function() {
+          await settleClearing(true);
+        }
+      );
     }
 
     function requestTopUpConfirm() {
@@ -1650,10 +1806,15 @@ const demoUIHTML = `<!DOCTYPE html>
         return;
       }
       showValidation("testerValidation", "");
+      const threshold = 1000000;
+      const noteText = amt >= threshold
+        ? t().confirmRiskNoteHigh(threshold)
+        : t().confirmRiskNoteLow(amt, threshold);
+
       openConfirmModal(
         t().confirmRiskTitle,
         t().confirmRiskBody(acc, amt),
-        t().confirmRiskNote,
+        noteText,
         async function() {
           document.getElementById("idemKey").value = "tx-risk-" + Date.now();
           document.getElementById("accountId").value = acc;
@@ -1719,7 +1880,7 @@ const demoUIHTML = `<!DOCTYPE html>
       }
     }
 
-    async function settleClearing() {
+    async function settleClearing(scrollToTB) {
       document.getElementById("httpStatus").textContent = "...";
       try {
         const res = await fetch("/v1/clearing/settle", {
@@ -1730,6 +1891,9 @@ const demoUIHTML = `<!DOCTYPE html>
         const text = await res.text();
         renderResponse(res.status, res.statusText, "clearing-settle", text, "settle");
         await refreshAccountingViews();
+        if (scrollToTB) {
+          focusTargetElement("sectionTrialBalance", "sectionTrialBalance");
+        }
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "settle");
       }
@@ -1841,10 +2005,120 @@ const demoUIHTML = `<!DOCTYPE html>
       }
     }
 
+    function populateAccountFilterOptions(data) {
+      const select = document.getElementById("accountFilter");
+      const prevVal = select.value || "ALL";
+      const rawRows = Array.isArray(data.legs) && data.legs.length > 0 ? data.legs : (data.entries || []);
+      const namesSet = new Set();
+      rawRows.forEach(function(r) {
+        const n = r.account_name || r.account_id;
+        if (n) namesSet.add(n);
+      });
+
+      select.innerHTML = "";
+      const optAll = document.createElement("option");
+      optAll.value = "ALL";
+      optAll.textContent = t().optAccAll;
+      select.appendChild(optAll);
+
+      Array.from(namesSet).sort().forEach(function(name) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      });
+
+      if (Array.from(select.options).some(function(o) { return o.value === prevVal; })) {
+        select.value = prevVal;
+      } else {
+        select.value = "ALL";
+      }
+    }
+
+    function onAuditFilterChange() {
+      currentAuditPage = 1;
+      if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+    }
+
     function onSideFilterChange() {
       currentAuditPage = 1;
       const hasRange = Boolean(document.getElementById("fromDate").value || document.getElementById("toDate").value);
       loadLedgerEntries(!hasRange);
+    }
+
+    function toggleColumnSort(colKey) {
+      if (sortCol !== colKey) {
+        sortCol = colKey;
+        sortDir = "asc";
+      } else if (sortDir === "asc") {
+        sortDir = "desc";
+      } else {
+        sortCol = null;
+        sortDir = null;
+      }
+      currentAuditPage = 1;
+      renderAuditHeaders();
+      if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+    }
+
+    function resetAuditSort() {
+      sortCol = null;
+      sortDir = null;
+      currentAuditPage = 1;
+      renderAuditHeaders();
+      if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+    }
+
+    function getFilteredAndSortedRows(data) {
+      const rawRows = Array.isArray(data.legs) && data.legs.length > 0 ? data.legs : (data.entries || []);
+      const accFilter = document.getElementById("accountFilter").value || "ALL";
+      const orderMode = document.getElementById("orderFilter").value || "NEWEST";
+
+      const baseRows = rawRows.map(function(row, idx) {
+        const side = row.side || row.direction || "";
+        const accName = row.account_name || row.account_id || "";
+        return {
+          _defaultIdx: idx,
+          entry_type: row.entry_type || "",
+          side: side,
+          account_id: row.account_id || "",
+          account_name: accName,
+          amount: Number(row.amount || 0),
+          status: row.status || "",
+          idempotency_key: row.idempotency_key || "",
+          created_at: row.created_at || ""
+        };
+      });
+
+      const filtered = baseRows.filter(function(r) {
+        if (accFilter !== "ALL" && r.account_name !== accFilter) return false;
+        return true;
+      });
+
+      if (orderMode === "OLDEST") {
+        filtered.reverse();
+      }
+
+      filtered.forEach(function(r, i) {
+        r.no = i + 1;
+      });
+
+      if (sortCol && sortDir) {
+        const mult = sortDir === "asc" ? 1 : -1;
+        filtered.sort(function(a, b) {
+          if (sortCol === "no" || sortCol === "amount") {
+            return (Number(a[sortCol] || 0) - Number(b[sortCol] || 0)) * mult;
+          }
+          if (sortCol === "created_at") {
+            const ta = new Date(a.created_at || 0).getTime();
+            const tb = new Date(b.created_at || 0).getTime();
+            return (ta - tb) * mult;
+          }
+          return String(a[sortCol] || "").localeCompare(String(b[sortCol] || "")) * mult;
+        });
+      }
+
+      return filtered;
     }
 
     function renderAuditTable(data) {
@@ -1860,34 +2134,34 @@ const demoUIHTML = `<!DOCTYPE html>
       const debitFmt = Number(data.total_debit || 0).toLocaleString(locale);
       const varFmt = Number(data.variance || 0).toLocaleString(locale);
 
+      const filteredRows = getFilteredAndSortedRows(data);
+      const totalRows = filteredRows.length;
+
       totalsEl.innerHTML =
         '<div class="audit-pill">Total DEBIT: <strong class="dir-debit">' + debitFmt + '</strong></div>' +
         '<div class="audit-pill">Total CREDIT: <strong class="dir-credit">' + creditFmt + '</strong></div>' +
         '<div class="audit-pill">' + (currentLang === "en" ? "Variance: " : "Selisih: ") + '<strong>' + varFmt + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Total Rows: " : "Total Baris: ") + '<strong>' + (data.count || 0) + '</strong></div>';
+        '<div class="audit-pill">' + (currentLang === "en" ? "Filtered Rows: " : "Baris Tampil: ") + '<strong>' + totalRows + '</strong></div>';
 
-      const allRows = Array.isArray(data.legs) && data.legs.length > 0 ? data.legs : (data.entries || []);
-      const totalRows = allRows.length;
       const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
       if (currentAuditPage > totalPages) currentAuditPage = totalPages;
       if (currentAuditPage < 1) currentAuditPage = 1;
 
       const startIdx = (currentAuditPage - 1) * PAGE_SIZE;
-      const pageRows = allRows.slice(startIdx, startIdx + PAGE_SIZE);
+      const pageRows = filteredRows.slice(startIdx, startIdx + PAGE_SIZE);
 
       pageInfoEl.textContent = t().auditPageText(currentAuditPage, totalPages, totalRows);
       btnPrev.disabled = currentAuditPage <= 1;
       btnNext.disabled = currentAuditPage >= totalPages;
 
       pageRows.forEach(function(row) {
-        const side = row.side || row.direction || "";
         const tr = document.createElement("tr");
         const cells = [
-          String(row.line_id || row.id),
+          String(row.no),
           row.entry_type,
-          side,
+          row.side,
           row.account_id,
-          row.account_name || row.account_id,
+          row.account_name,
           Number(row.amount).toLocaleString(locale),
           row.status,
           row.idempotency_key,
@@ -1897,7 +2171,7 @@ const demoUIHTML = `<!DOCTYPE html>
           const td = document.createElement("td");
           td.textContent = val;
           if (idx === 2) {
-            td.className = side === "CREDIT" ? "dir-credit" : "dir-debit";
+            td.className = row.side === "CREDIT" ? "dir-credit" : "dir-debit";
           }
           tr.appendChild(td);
         });
@@ -1913,12 +2187,8 @@ const demoUIHTML = `<!DOCTYPE html>
     }
 
     function nextAuditPage() {
-      const allRows = cachedEntriesPayload
-        ? (Array.isArray(cachedEntriesPayload.legs) && cachedEntriesPayload.legs.length > 0
-            ? cachedEntriesPayload.legs
-            : (cachedEntriesPayload.entries || []))
-        : [];
-      const totalPages = Math.max(1, Math.ceil(allRows.length / PAGE_SIZE));
+      const totalRows = cachedEntriesPayload ? getFilteredAndSortedRows(cachedEntriesPayload).length : 0;
+      const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
       if (currentAuditPage < totalPages) {
         currentAuditPage++;
         if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
@@ -1951,6 +2221,7 @@ const demoUIHTML = `<!DOCTYPE html>
         const parsed = JSON.parse(text);
         if (res.status === 200) {
           cachedEntriesPayload = parsed;
+          populateAccountFilterOptions(parsed);
           renderAuditTable(parsed);
         }
         renderResponse(res.status, res.statusText, "ledger-audit", text, "entries");

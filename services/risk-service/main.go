@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -24,6 +27,8 @@ type EvalResponse struct {
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	maxAmount := envFloatOrDefault("RISK_MAX_AMOUNT", 1000000)
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +39,9 @@ func main() {
 	})
 
 	mux.HandleFunc("POST /v1/evaluate", func(w http.ResponseWriter, r *http.Request) {
+		reqID := r.Header.Get("X-Request-ID")
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MB
+
 		var req EvalRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, EvalResponse{
@@ -43,7 +51,8 @@ func main() {
 			return
 		}
 
-		if req.AccountID == "" || req.Amount <= 0 {
+		req.AccountID = strings.TrimSpace(req.AccountID)
+		if req.AccountID == "" || math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) || req.Amount <= 0 {
 			writeJSON(w, http.StatusUnprocessableEntity, EvalResponse{
 				Approved: false,
 				Reason:   "account_id and positive amount are required",
@@ -51,10 +60,12 @@ func main() {
 			return
 		}
 
-		if req.Amount > 1000000 {
+		if req.Amount > maxAmount {
 			logger.Info("transaction flagged by risk rule",
+				"request_id", reqID,
 				"account_id", req.AccountID,
 				"amount", req.Amount,
+				"threshold", maxAmount,
 			)
 			writeJSON(w, http.StatusOK, EvalResponse{
 				Approved: false,
@@ -79,7 +90,7 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("starting risk-service", "addr", srv.Addr)
+		logger.Info("starting risk-service", "addr", srv.Addr, "threshold", maxAmount)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("risk-service failed", "error", err)
 			stop()
@@ -95,6 +106,18 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("risk-service forced shutdown", "error", err)
 	}
+}
+
+func envFloatOrDefault(key string, fallback float64) float64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		return fallback
+	}
+	return v
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
