@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,6 +33,8 @@ type EntryResponse struct {
 	ID             int64   `json:"id"`
 	IdempotencyKey string  `json:"idempotency_key"`
 	AccountID      string  `json:"account_id"`
+	EntryType      string  `json:"entry_type"`
+	Direction      string  `json:"direction"`
 	Amount         float64 `json:"amount"`
 	BalanceAfter   float64 `json:"balance_after,omitempty"`
 	Status         string  `json:"status"`
@@ -105,15 +108,22 @@ func main() {
 			return
 		}
 
-		acc, err := ensureAccount(r.Context(), db, req.AccountID)
+		tx, err := db.BeginTx(r.Context(), nil)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database error"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed starting transaction"})
+			return
+		}
+		defer tx.Rollback()
+
+		acc, err := ensureAccountTx(r.Context(), tx, req.AccountID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading account"})
 			return
 		}
 
 		now := time.Now().UTC().Format(time.RFC3339)
 		newBalance := acc.Balance + req.Amount
-		if _, err := db.ExecContext(r.Context(),
+		if _, err := tx.ExecContext(r.Context(),
 			`UPDATE account_balances SET balance = ?, updated_at = ? WHERE account_id = ?`,
 			newBalance, now, req.AccountID,
 		); err != nil {
@@ -121,16 +131,66 @@ func main() {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, AccountResponse{
-			AccountID: req.AccountID,
-			Balance:   newBalance,
-			UpdatedAt: now,
+		idemKey := "topup-" + req.AccountID + "-" + time.Now().UTC().Format("20060102150405.000000000")
+		res, err := tx.ExecContext(r.Context(),
+			`INSERT INTO ledger_entries (idempotency_key, account_id, entry_type, amount, status, created_at) VALUES (?, ?, 'TOPUP', ?, 'COMMITTED', ?)`,
+			idemKey, req.AccountID, req.Amount, now,
+		)
+		if err != nil {
+			logger.Error("failed recording topup entry", "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed recording topup in ledger"})
+			return
+		}
+
+		if err := tx.Commit(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed committing topup"})
+			return
+		}
+
+		entryID, _ := res.LastInsertId()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"entry_id":   entryID,
+			"account_id": req.AccountID,
+			"entry_type": "TOPUP",
+			"direction":  "CREDIT",
+			"amount":     req.Amount,
+			"balance":    newBalance,
+			"status":     "COMMITTED",
+			"updated_at": now,
 		})
 	})
 
 	mux.HandleFunc("GET /v1/entries", func(w http.ResponseWriter, r *http.Request) {
+		allTime := r.URL.Query().Get("all_time") == "true"
+		fromStr := strings.TrimSpace(r.URL.Query().Get("from_date"))
+		toStr := strings.TrimSpace(r.URL.Query().Get("to_date"))
+
+		var fromTime, toTime time.Time
+		var hasFrom, hasTo bool
+
+		if !allTime {
+			if fromStr != "" {
+				parsed, err := parseDateBound(fromStr, false)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid from_date format (use YYYY-MM-DD)"})
+					return
+				}
+				fromTime = parsed
+				hasFrom = true
+			}
+			if toStr != "" {
+				parsed, err := parseDateBound(toStr, true)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid to_date format (use YYYY-MM-DD)"})
+					return
+				}
+				toTime = parsed
+				hasTo = true
+			}
+		}
+
 		rows, err := db.QueryContext(r.Context(),
-			`SELECT id, idempotency_key, account_id, amount, status, created_at FROM ledger_entries ORDER BY id DESC LIMIT 50`,
+			`SELECT id, idempotency_key, account_id, COALESCE(entry_type, 'TRANSFER'), amount, status, created_at FROM ledger_entries ORDER BY id DESC LIMIT 200`,
 		)
 		if err != nil {
 			logger.Error("failed querying entries", "error", err)
@@ -140,19 +200,49 @@ func main() {
 		defer rows.Close()
 
 		entries := make([]EntryResponse, 0)
+		var totalCredit, totalDebit float64
+
 		for rows.Next() {
 			var item EntryResponse
-			if err := rows.Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.Amount, &item.Status, &item.CreatedAt); err != nil {
+			if err := rows.Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.EntryType, &item.Amount, &item.Status, &item.CreatedAt); err != nil {
 				logger.Error("failed scanning entry", "error", err)
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database scan error"})
 				return
+			}
+
+			if !allTime && (hasFrom || hasTo) {
+				created, err := time.Parse(time.RFC3339, item.CreatedAt)
+				if err != nil {
+					continue
+				}
+				if hasFrom && created.Before(fromTime) {
+					continue
+				}
+				if hasTo && created.After(toTime) {
+					continue
+				}
+			}
+
+			if strings.EqualFold(item.EntryType, "TOPUP") {
+				item.Direction = "CREDIT"
+				totalCredit += item.Amount
+			} else {
+				item.EntryType = "TRANSFER"
+				item.Direction = "DEBIT"
+				totalDebit += item.Amount
 			}
 			entries = append(entries, item)
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"count":   len(entries),
-			"entries": entries,
+			"count":        len(entries),
+			"all_time":     allTime || (!hasFrom && !hasTo),
+			"from_date":    fromStr,
+			"to_date":      toStr,
+			"total_credit": totalCredit,
+			"total_debit":  totalDebit,
+			"net_flow":     totalCredit - totalDebit,
+			"entries":      entries,
 		})
 	})
 
@@ -165,9 +255,9 @@ func main() {
 
 		var item EntryResponse
 		err := db.QueryRowContext(r.Context(),
-			`SELECT id, idempotency_key, account_id, amount, status, created_at FROM ledger_entries WHERE idempotency_key = ?`,
+			`SELECT id, idempotency_key, account_id, COALESCE(entry_type, 'TRANSFER'), amount, status, created_at FROM ledger_entries WHERE idempotency_key = ?`,
 			key,
-		).Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.Amount, &item.Status, &item.CreatedAt)
+		).Scan(&item.ID, &item.IdempotencyKey, &item.AccountID, &item.EntryType, &item.Amount, &item.Status, &item.CreatedAt)
 
 		if errors.Is(err, sql.ErrNoRows) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "entry not found"})
@@ -177,6 +267,13 @@ func main() {
 			logger.Error("database lookup error", "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "database error"})
 			return
+		}
+
+		if strings.EqualFold(item.EntryType, "TOPUP") {
+			item.Direction = "CREDIT"
+		} else {
+			item.EntryType = "TRANSFER"
+			item.Direction = "DEBIT"
 		}
 
 		writeJSON(w, http.StatusOK, item)
@@ -198,13 +295,19 @@ func main() {
 
 		var existing EntryResponse
 		err := db.QueryRowContext(r.Context(),
-			`SELECT id, idempotency_key, account_id, amount, status, created_at FROM ledger_entries WHERE idempotency_key = ?`,
+			`SELECT id, idempotency_key, account_id, COALESCE(entry_type, 'TRANSFER'), amount, status, created_at FROM ledger_entries WHERE idempotency_key = ?`,
 			req.IdempotencyKey,
-		).Scan(&existing.ID, &existing.IdempotencyKey, &existing.AccountID, &existing.Amount, &existing.Status, &existing.CreatedAt)
+		).Scan(&existing.ID, &existing.IdempotencyKey, &existing.AccountID, &existing.EntryType, &existing.Amount, &existing.Status, &existing.CreatedAt)
 
 		if err == nil {
 			acc, _ := ensureAccount(r.Context(), db, existing.AccountID)
 			existing.BalanceAfter = acc.Balance
+			if strings.EqualFold(existing.EntryType, "TOPUP") {
+				existing.Direction = "CREDIT"
+			} else {
+				existing.EntryType = "TRANSFER"
+				existing.Direction = "DEBIT"
+			}
 			existing.Duplicate = true
 			logger.Info("idempotent replay detected", "idempotency_key", req.IdempotencyKey)
 			writeJSON(w, http.StatusOK, existing)
@@ -223,7 +326,7 @@ func main() {
 		}
 		defer tx.Rollback()
 
-		acc, err := ensureAccount(r.Context(), db, req.AccountID)
+		acc, err := ensureAccountTx(r.Context(), tx, req.AccountID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed loading account balance"})
 			return
@@ -251,7 +354,7 @@ func main() {
 		}
 
 		res, err := tx.ExecContext(r.Context(),
-			`INSERT INTO ledger_entries (idempotency_key, account_id, amount, status, created_at) VALUES (?, ?, ?, 'COMMITTED', ?)`,
+			`INSERT INTO ledger_entries (idempotency_key, account_id, entry_type, amount, status, created_at) VALUES (?, ?, 'TRANSFER', ?, 'COMMITTED', ?)`,
 			req.IdempotencyKey, req.AccountID, req.Amount, createdAt,
 		)
 		if err != nil {
@@ -270,6 +373,8 @@ func main() {
 			ID:             id,
 			IdempotencyKey: req.IdempotencyKey,
 			AccountID:      req.AccountID,
+			EntryType:      "TRANSFER",
+			Direction:      "DEBIT",
 			Amount:         req.Amount,
 			BalanceAfter:   newBalance,
 			Status:         "COMMITTED",
@@ -306,12 +411,27 @@ func main() {
 	}
 }
 
+func parseDateBound(raw string, endOfDay bool) (time.Time, error) {
+	if len(raw) == len("2006-01-02") {
+		d, err := time.ParseInLocation("2006-01-02", raw, time.UTC)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if endOfDay {
+			return d.Add(24*time.Hour - time.Nanosecond), nil
+		}
+		return d, nil
+	}
+	return time.Parse(time.RFC3339, raw)
+}
+
 func initSchema(db *sql.DB) error {
 	query := `
 	CREATE TABLE IF NOT EXISTS ledger_entries (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		idempotency_key TEXT NOT NULL UNIQUE,
 		account_id TEXT NOT NULL,
+		entry_type TEXT NOT NULL DEFAULT 'TRANSFER',
 		amount REAL NOT NULL,
 		status TEXT NOT NULL,
 		created_at TEXT NOT NULL
@@ -321,8 +441,16 @@ func initSchema(db *sql.DB) error {
 		balance REAL NOT NULL,
 		updated_at TEXT NOT NULL
 	);`
-	_, err := db.Exec(query)
-	return err
+	if _, err := db.Exec(query); err != nil {
+		return err
+	}
+
+	var count int
+	err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('ledger_entries') WHERE name = 'entry_type'`).Scan(&count)
+	if err == nil && count == 0 {
+		_, _ = db.Exec(`ALTER TABLE ledger_entries ADD COLUMN entry_type TEXT NOT NULL DEFAULT 'TRANSFER'`)
+	}
+	return nil
 }
 
 func ensureAccount(ctx context.Context, db *sql.DB, accountID string) (AccountResponse, error) {
@@ -347,6 +475,34 @@ func ensureAccount(ctx context.Context, db *sql.DB, accountID string) (AccountRe
 	}
 
 	err = db.QueryRowContext(ctx,
+		`SELECT account_id, balance, updated_at FROM account_balances WHERE account_id = ?`,
+		accountID,
+	).Scan(&acc.AccountID, &acc.Balance, &acc.UpdatedAt)
+	return acc, err
+}
+
+func ensureAccountTx(ctx context.Context, tx *sql.Tx, accountID string) (AccountResponse, error) {
+	var acc AccountResponse
+	err := tx.QueryRowContext(ctx,
+		`SELECT account_id, balance, updated_at FROM account_balances WHERE account_id = ?`,
+		accountID,
+	).Scan(&acc.AccountID, &acc.Balance, &acc.UpdatedAt)
+	if err == nil {
+		return acc, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return acc, err
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO account_balances (account_id, balance, updated_at) VALUES (?, ?, ?)`,
+		accountID, defaultInitialBalance, now,
+	); err != nil {
+		return acc, err
+	}
+
+	err = tx.QueryRowContext(ctx,
 		`SELECT account_id, balance, updated_at FROM account_balances WHERE account_id = ?`,
 		accountID,
 	).Scan(&acc.AccountID, &acc.Balance, &acc.UpdatedAt)
