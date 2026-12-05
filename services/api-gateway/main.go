@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.6.0"
+	serviceVersion = "0.7.0"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -51,6 +51,10 @@ type TopUpRequest struct {
 	Amount    float64 `json:"amount"`
 }
 
+type SettleClearingRequest struct {
+	Amount float64 `json:"amount"`
+}
+
 type RiskEvalResponse struct {
 	Approved bool   `json:"approved"`
 	Reason   string `json:"reason"`
@@ -58,6 +62,27 @@ type RiskEvalResponse struct {
 
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
+		{
+			Version: "v0.7.0",
+			TypeID:  "MINOR — Standar Akuntansi Ganda Global, Settlement Kliring & Rekonsiliasi",
+			TypeEN:  "MINOR — Global Double-Entry Standards, Clearing Settlement & Reconciliation",
+			ID: LocalizedRelease{
+				Summary: "Menambahkan kategori akun (ASSET/EQUITY), penyelesaian pos kliring 1000 ke rekening penyelesaian 1010, kolom Saldo Debit & Saldo Kredit terpisah di Neraca Saldo, serta pemeriksa rekonsiliasi saldo tersimpan vs buku besar.",
+				Changes: []string{
+					"Menambahkan akun penyelesaian 1010 (SETTLEMENT_BANK) dan endpoint POST /v1/clearing/settle untuk menyelesaikan saldo pos kliring 1000 secara seimbang.",
+					"Menambahkan klasifikasi tipe akun (ASSET/EQUITY) dan pemisahan mutasi (Total DEBIT/CREDIT) vs posisi saldo (Saldo DEBIT/CREDIT) di Neraca Saldo.",
+					"Menambahkan endpoint GET /v1/reconciliation dan kartu status rekonsiliasi untuk memverifikasi kecocokan saldo tersimpan dengan jurnal.",
+				},
+			},
+			EN: LocalizedRelease{
+				Summary: "Adds account types (ASSET/EQUITY), clearing settlement from 1000 to 1010, split Debit Balance & Credit Balance columns in Trial Balance, and stored-vs-ledger balance reconciliation.",
+				Changes: []string{
+					"Added settlement account 1010 (SETTLEMENT_BANK) and POST /v1/clearing/settle to settle clearing account 1000 with a balanced journal.",
+					"Added account type classification (ASSET/EQUITY) and separated cumulative turnover (Total DEBIT/CREDIT) from ending balances (Debit/Credit Balance) in Trial Balance.",
+					"Added GET /v1/reconciliation and reconciliation status checks verifying stored account balances match journal lines.",
+				},
+			},
+		},
 		{
 			Version: "v0.6.0",
 			TypeID:  "MINOR — Filter DEBIT/CREDIT, Validasi Ketat, Spasi Tombol & AI Summary Interaktif",
@@ -238,7 +263,7 @@ const demoUIHTML = `<!DOCTYPE html>
       backdrop-filter: blur(8px);
     }
     .fixed-topbar-inner {
-      max-width: 1040px;
+      max-width: 1060px;
       height: 100%;
       margin: 0 auto;
       padding: 0 20px;
@@ -287,7 +312,7 @@ const demoUIHTML = `<!DOCTYPE html>
       min-width: 38px;
     }
     .lang-btn.active { background: var(--accent); color: #fff; }
-    .container { max-width: 1040px; margin: 18px auto 64px; padding: 0 20px; }
+    .container { max-width: 1060px; margin: 18px auto 64px; padding: 0 20px; }
     h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
     .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
     .card {
@@ -530,7 +555,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div class="version-pill">
           <span id="versionLabel"></span>
-          <span class="version-tag" id="headerVersion">v0.6.0</span>
+          <span class="version-tag" id="headerVersion">v0.7.0</span>
           <span style="color: var(--muted);">SemVer</span>
         </div>
       </div>
@@ -585,6 +610,7 @@ const demoUIHTML = `<!DOCTYPE html>
       <div class="actions">
         <button type="button" class="action-btn" id="btnSendTransfer" onclick="sendTransfer()"></button>
         <button type="button" class="action-btn secondary" id="btnCheckBalance" onclick="checkBalance()"></button>
+        <button type="button" class="action-btn secondary" id="btnSettleClearing" onclick="settleClearing()"></button>
       </div>
 
       <div class="sub-panel">
@@ -633,7 +659,7 @@ const demoUIHTML = `<!DOCTYPE html>
         <h2 class="card-title" id="tbTitle"></h2>
         <div class="actions" style="margin-top: 0;">
           <span class="badge ok" id="tbBadge"></span>
-          <button type="button" class="action-btn secondary" id="btnRefreshTB" onclick="loadTrialBalance()"></button>
+          <button type="button" class="action-btn secondary" id="btnRefreshTB" onclick="refreshAccountingViews()"></button>
         </div>
       </div>
       <div style="color: var(--muted); font-size: 0.86rem;" id="tbDesc"></div>
@@ -644,10 +670,13 @@ const demoUIHTML = `<!DOCTYPE html>
             <tr>
               <th id="thTbAcc"></th>
               <th id="thTbName"></th>
+              <th id="thTbType"></th>
               <th id="thTbNormal"></th>
               <th id="thTbDebit"></th>
               <th id="thTbCredit"></th>
-              <th id="thTbBal"></th>
+              <th id="thTbDebitBal"></th>
+              <th id="thTbCreditBal"></th>
+              <th id="thTbRecon"></th>
             </tr>
           </thead>
           <tbody id="tbTableBody"></tbody>
@@ -731,7 +760,7 @@ const demoUIHTML = `<!DOCTYPE html>
     const i18n = {
       id: {
         appTitle: "PulseLedger",
-        appSubtitle: "Sistem microservices Go dengan pembukuan double-entry seimbang (DEBIT = CREDIT), cek risiko, dan anti-ganda",
+        appSubtitle: "Sistem microservices Go dengan kaidah double-entry global, settlement kliring, rekonsiliasi saldo, cek risiko & anti-ganda",
         versionLabel: "Versi Aktif",
         tutorialSectionTitle: "Tutorial Interaktif Langkah demi Langkah (Untuk Orang Awam)",
         tutorialIntro: "Jalankan satu per satu atau klik \"Jalankan Sekali Jalan (Otomatis)\" untuk auto-scroll dan membuka dialog fokus berisi penjelasan bahasa awam.",
@@ -743,8 +772,8 @@ const demoUIHTML = `<!DOCTYPE html>
         walkthroughRunning: function(idx, total, title) {
           return "Mode otomatis (" + idx + "/" + total + "): " + title;
         },
-        walkthroughDone: "Tutorial otomatis selesai! Jurnal ganda dan neraca saldo sudah terverifikasi.",
-        testerTitle: "Panel Transaksi, Saldo, Top-Up & Batas Risiko",
+        walkthroughDone: "Tutorial otomatis selesai! Jurnal ganda, settlement, rekonsiliasi, dan neraca saldo sudah terverifikasi.",
+        testerTitle: "Panel Transaksi, Saldo, Settlement Kliring, Top-Up & Batas Risiko",
         labelIdemKey: "Idempotency Key (Kunci Anti-Potong-Ganda)",
         labelAccountId: "Account ID",
         labelAmount: "Nominal Transfer",
@@ -752,6 +781,7 @@ const demoUIHTML = `<!DOCTYPE html>
         labelHighRiskAmount: "Nominal Batas Risiko Tinggi (Atur Sendiri)",
         btnSendTransfer: "Kirim Transfer",
         btnCheckBalance: "Cek Saldo Akun",
+        btnSettleClearing: "Settle Clearing (1000 → 1010)",
         btnTopUp: "Top-Up Saldo (Konfirmasi)",
         btnHighRisk: "Terapkan Preset Risiko Tinggi (Konfirmasi)",
         errInvalidAccount: "Account ID wajib diisi dan tidak boleh kosong.",
@@ -761,22 +791,25 @@ const demoUIHTML = `<!DOCTYPE html>
         plainResultDefault: "Penjelasan hasil dalam bahasa sederhana akan muncul di sini setelah Anda menjalankan aksi.",
         labelHttpStatus: "Status HTTP:",
         labelReqId: "Request ID:",
-        smartSummaryTitle: "Summary Interaktif Neraca Saldo, Buku Besar & Cashflow (AI-Assisted)",
+        smartSummaryTitle: "Summary Interaktif Neraca Saldo, Rekonsiliasi & Cashflow (AI-Assisted)",
         smartSummaryBadge: "Auto-Generated Insight",
         btnGenerateSummary: "Generate Ulang Summary",
-        smartSummaryDesc: "Ringkasan otomatis berdasarkan data Neraca Saldo dan Buku Besar Audit aktif: mencangkup posisi saldo, arus kas (cashflow), analisis dampak, dan opini.",
-        sumBoxBalanceTitle: "1. Ringkasan Neraca & Buku Besar",
-        sumBoxCashflowTitle: "2. Summary Cashflow",
+        smartSummaryDesc: "Ringkasan otomatis atas Neraca Saldo, rekonsiliasi saldo tersimpan vs jurnal, status pos kliring (1000), arus kas (cashflow), dampak, dan opini.",
+        sumBoxBalanceTitle: "1. Ringkasan Neraca & Rekonsiliasi",
+        sumBoxCashflowTitle: "2. Summary Cashflow & Kliring",
         sumBoxImpactTitle: "3. Analisis Dampak & Opini",
-        tbTitle: "Neraca Saldo / Trial Balance (Verifikasi Double-Entry)",
-        tbDesc: "Memastikan setiap transaksi berpasangan seimbang (Total DEBIT = Total CREDIT, Selisih = 0) dengan akun kliring (1000) dan ekuitas top-up (3000).",
-        btnRefreshTB: "Segarkan Neraca Saldo",
+        tbTitle: "Neraca Saldo / Trial Balance (Double-Entry, Saldo Normal & Rekonsiliasi)",
+        tbDesc: "Memisahkan Total Mutasi (DEBIT/CREDIT) dari Posisi Saldo Akhir (Saldo DEBIT & Saldo Kredit) sekaligus memverifikasi rekonsiliasi saldo tersimpan vs jurnal.",
+        btnRefreshTB: "Segarkan Neraca & Rekonsiliasi",
         thTbAcc: "Kode Akun",
         thTbName: "Nama Akun",
+        thTbType: "Kategori",
         thTbNormal: "Saldo Normal",
-        thTbDebit: "Total DEBIT",
-        thTbCredit: "Total CREDIT",
-        thTbBal: "Saldo Akun",
+        thTbDebit: "Mutasi DEBIT",
+        thTbCredit: "Mutasi CREDIT",
+        thTbDebitBal: "Saldo DEBIT",
+        thTbCreditBal: "Saldo CREDIT",
+        thTbRecon: "Rekonsiliasi",
         auditTitle: "Buku Besar Audit (Jurnal Ganda DEBIT & CREDIT)",
         auditDesc: "Menampilkan baris jurnal ganda asli (DEBIT dan CREDIT). Pilih tampilan khusus DEBIT, khusus CREDIT, atau keduanya, lalu atur rentang tanggal atau Seluruh Waktu.",
         labelSideFilter: "Filter Sisi Jurnal",
@@ -807,7 +840,7 @@ const demoUIHTML = `<!DOCTYPE html>
         confirmTopupBody: function(acc, amt) {
           return "Apakah Anda yakin ingin melakukan TOP-UP sebesar " + Number(amt).toLocaleString("id-ID") + " ke akun " + acc + "?";
         },
-        confirmTopupNote: "Jurnal ganda akan mencatat DEBIT pada " + "akun tujuan" + " dan CREDIT pada akun 3000 (EQUITY_TOPUP) secara seimbang.",
+        confirmTopupNote: "Jurnal ganda akan mencatat DEBIT pada akun tujuan (ASSET) dan CREDIT pada akun 3000 (EQUITY_TOPUP) secara seimbang.",
         confirmRiskTitle: "Konfirmasi Preset Risiko Tinggi",
         confirmRiskBody: function(acc, amt) {
           return "Apakah Anda yakin ingin mengatur & menguji nominal risiko tinggi sebesar " + Number(amt).toLocaleString("id-ID") + " pada akun " + acc + "?";
@@ -823,7 +856,7 @@ const demoUIHTML = `<!DOCTYPE html>
           {
             targetId: "sectionTester",
             title: "Langkah 2: Kirim Transfer Valid (COMMITTED)",
-            desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru sehingga tercatat COMMITTED dan jurnal ganda seimbang.",
+            desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru sehingga tercatat COMMITTED dan jurnal ganda seimbang ke pos kliring 1000.",
             why: "Penjelasan awam: Transfer sah mencatat CREDIT pada akun pengirim dan DEBIT pada akun kliring (1000) dengan nilai sama."
           },
           {
@@ -834,21 +867,25 @@ const demoUIHTML = `<!DOCTYPE html>
           },
           {
             targetId: "sectionSmartSummary",
-            title: "Langkah 4: Uji Risiko Tinggi, Summary AI, Neraca & Audit",
-            desc: "Sistem menguji nominal risiko tinggi (5.000.000), lalu memperbarui Summary Interaktif, Neraca Saldo, dan Buku Besar.",
-            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara summary membantu membaca cashflow dan dampak pembukuan."
+            title: "Langkah 4: Uji Risiko Tinggi, Summary AI, Neraca & Rekonsiliasi",
+            desc: "Sistem menguji nominal risiko tinggi (5.000.000), lalu memperbarui Summary Interaktif, Neraca Saldo, Rekonsiliasi, dan Buku Besar.",
+            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara neraca saldo dan rekonsiliasi memastikan pembukuan akurat."
           }
         ],
         summarize: function(status, data, actionType) {
           if (status === 0) return "Koneksi gagal. Pastikan api-gateway, risk-service, dan ledger-service sedang berjalan.";
           if (actionType === "transfer") {
-            if (status === 201) return "Berhasil (201 Created): Transfer COMMITTED dengan jurnal ganda seimbang. Saldo akun kini " + Number(data.balance_after).toLocaleString("id-ID") + ".";
+            if (status === 201) return "Berhasil (201 Created): Transfer COMMITTED dengan jurnal ganda seimbang (1000 DEBIT / akun CREDIT). Saldo kini " + Number(data.balance_after).toLocaleString("id-ID") + ".";
             if (status === 200 && data && data.duplicate) return "Anti-Ganda Aktif (200 OK): Request duplikat terdeteksi (duplicate: true). Jurnal tidak digandakan.";
             if (status === 422 && data && data.status === "REJECTED") return "Ditolak Aturan Risiko (422): Nominal melebihi batas risiko aman.";
             if (status === 422 && data && data.status === "INSUFFICIENT_FUNDS") return "Saldo Tidak Cukup (422): Gunakan Top-Up untuk menambah saldo.";
           }
+          if (actionType === "settle") {
+            if (status === 200 && data) return "Settlement Kliring Berhasil: " + Number(data.settled_amount).toLocaleString("id-ID") + " dipindahkan dari 1000 ke 1010 SETTLEMENT_BANK.";
+            if (status === 422) return "Tidak ada saldo kliring (1000) yang perlu di-settle saat ini.";
+          }
           if (actionType === "balance") {
-            if (status === 200 && data) return "Saldo akun " + data.account_id + " (" + data.account_name + "): " + Number(data.balance).toLocaleString("id-ID") + ".";
+            if (status === 200 && data) return "Saldo akun " + data.account_id + " (" + data.account_name + " / " + data.account_type + "): " + Number(data.balance).toLocaleString("id-ID") + ".";
           }
           if (actionType === "topup") {
             if (status === 200 && data) return "Top-Up berhasil dengan jurnal ganda seimbang! Saldo " + data.account_id + " kini " + Number(data.balance).toLocaleString("id-ID") + ".";
@@ -864,7 +901,7 @@ const demoUIHTML = `<!DOCTYPE html>
       },
       en: {
         appTitle: "PulseLedger",
-        appSubtitle: "Go microservices system with balanced double-entry bookkeeping (DEBIT = CREDIT), risk checks, and idempotency",
+        appSubtitle: "Go microservices system with global double-entry standards, clearing settlement, balance reconciliation, risk checks & idempotency",
         versionLabel: "Active Release",
         tutorialSectionTitle: "Interactive Step-by-Step Walkthrough (Beginner-Friendly)",
         tutorialIntro: "Run step by step or click \"Run Full Walkthrough (Auto)\" to auto-scroll and open focused plain-language dialogs.",
@@ -876,8 +913,8 @@ const demoUIHTML = `<!DOCTYPE html>
         walkthroughRunning: function(idx, total, title) {
           return "Auto walkthrough (" + idx + "/" + total + "): " + title;
         },
-        walkthroughDone: "Walkthrough finished! Double-entry journals and Trial Balance are verified.",
-        testerTitle: "Transfer, Balance, Top-Up & Risk Threshold Panel",
+        walkthroughDone: "Walkthrough finished! Double-entry journals, settlement, reconciliation, and Trial Balance are verified.",
+        testerTitle: "Transfer, Balance, Clearing Settlement, Top-Up & Risk Panel",
         labelIdemKey: "Idempotency Key (Deduplication Key)",
         labelAccountId: "Account ID",
         labelAmount: "Transfer Amount",
@@ -885,6 +922,7 @@ const demoUIHTML = `<!DOCTYPE html>
         labelHighRiskAmount: "High-Risk Threshold Amount (Custom)",
         btnSendTransfer: "Send Transfer",
         btnCheckBalance: "Check Balance",
+        btnSettleClearing: "Settle Clearing (1000 → 1010)",
         btnTopUp: "Top-Up Balance (Confirm)",
         btnHighRisk: "Apply High-Risk Preset (Confirm)",
         errInvalidAccount: "Account ID is required and cannot be blank.",
@@ -894,22 +932,25 @@ const demoUIHTML = `<!DOCTYPE html>
         plainResultDefault: "A plain-language summary of the result will appear here after you run an action.",
         labelHttpStatus: "HTTP Status:",
         labelReqId: "Request ID:",
-        smartSummaryTitle: "Interactive Trial Balance, Ledger & Cashflow Summary (AI-Assisted)",
+        smartSummaryTitle: "Interactive Trial Balance, Reconciliation & Cashflow Summary (AI-Assisted)",
         smartSummaryBadge: "Auto-Generated Insight",
         btnGenerateSummary: "Regenerate Summary",
-        smartSummaryDesc: "Automated analysis over active Trial Balance and Audit Ledger data: covers balance posture, cashflow, impact assessment, and opinion.",
-        sumBoxBalanceTitle: "1. Trial Balance & Ledger Overview",
-        sumBoxCashflowTitle: "2. Cashflow Summary",
+        smartSummaryDesc: "Automated analysis over Trial Balance, stored-vs-ledger reconciliation, clearing account (1000) status, cashflow, impact, and opinion.",
+        sumBoxBalanceTitle: "1. Trial Balance & Reconciliation",
+        sumBoxCashflowTitle: "2. Cashflow & Clearing Status",
         sumBoxImpactTitle: "3. Impact Analysis & Opinion",
-        tbTitle: "Trial Balance (Double-Entry Verification)",
-        tbDesc: "Verifies that every journal entry is balanced (Total DEBIT = Total CREDIT, Variance = 0) across clearing (1000) and top-up equity (3000) accounts.",
-        btnRefreshTB: "Refresh Trial Balance",
+        tbTitle: "Trial Balance (Double-Entry, Normal Balance & Reconciliation)",
+        tbDesc: "Separates cumulative turnover (Total DEBIT/CREDIT) from ending balances (Debit Balance & Credit Balance) while verifying stored-vs-journal reconciliation.",
+        btnRefreshTB: "Refresh Trial Balance & Recon",
         thTbAcc: "Account ID",
         thTbName: "Account Name",
+        thTbType: "Type",
         thTbNormal: "Normal Side",
-        thTbDebit: "Total DEBIT",
-        thTbCredit: "Total CREDIT",
-        thTbBal: "Balance",
+        thTbDebit: "Turnover DEBIT",
+        thTbCredit: "Turnover CREDIT",
+        thTbDebitBal: "Debit Balance",
+        thTbCreditBal: "Credit Balance",
+        thTbRecon: "Reconciliation",
         auditTitle: "Ledger Audit Book (Balanced DEBIT & CREDIT)",
         auditDesc: "Shows actual double-entry journal legs (DEBIT and CREDIT). Choose DEBIT only, CREDIT only, or Both, and set a date range or All Time.",
         labelSideFilter: "Journal Side Filter",
@@ -940,7 +981,7 @@ const demoUIHTML = `<!DOCTYPE html>
         confirmTopupBody: function(acc, amt) {
           return "Are you sure you want to TOP-UP " + Number(amt).toLocaleString("en-US") + " to account " + acc + "?";
         },
-        confirmTopupNote: "Double-entry booking posts DEBIT to the target account and CREDIT to account 3000 (EQUITY_TOPUP) with equal amount.",
+        confirmTopupNote: "Double-entry booking posts DEBIT to the target account (ASSET) and CREDIT to account 3000 (EQUITY_TOPUP) with equal amount.",
         confirmRiskTitle: "Confirm High-Risk Preset",
         confirmRiskBody: function(acc, amt) {
           return "Are you sure you want to apply & test high-risk amount " + Number(amt).toLocaleString("en-US") + " on account " + acc + "?";
@@ -956,7 +997,7 @@ const demoUIHTML = `<!DOCTYPE html>
           {
             targetId: "sectionTester",
             title: "Step 2: Send Valid Transfer (COMMITTED)",
-            desc: "Sends a 250,000 transfer with a fresh unique key so it commits (COMMITTED) with a balanced double-entry journal.",
+            desc: "Sends a 250,000 transfer with a fresh unique key so it commits (COMMITTED) with a balanced double-entry journal to clearing account 1000.",
             why: "Plain-language explanation: A valid transfer credits the source account and debits clearing account 1000 by the exact same amount."
           },
           {
@@ -967,21 +1008,25 @@ const demoUIHTML = `<!DOCTYPE html>
           },
           {
             targetId: "sectionSmartSummary",
-            title: "Step 4: Test High-Risk Rejection, AI Summary, Trial Balance & Audit",
-            desc: "Tests a high-risk amount (5,000,000), then refreshes Interactive Summary, Trial Balance, and Ledger Audit.",
-            why: "Plain-language explanation: High-risk transfers are blocked automatically, while summary helps interpret cashflow and bookkeeping impact."
+            title: "Step 4: Test High-Risk Rejection, AI Summary, Trial Balance & Recon",
+            desc: "Tests a high-risk amount (5,000,000), then refreshes Interactive Summary, Trial Balance, Reconciliation, and Ledger Audit.",
+            why: "Plain-language explanation: High-risk transfers are blocked automatically, while Trial Balance and reconciliation verify accounting accuracy."
           }
         ],
         summarize: function(status, data, actionType) {
           if (status === 0) return "Network error. Ensure api-gateway, risk-service, and ledger-service are running.";
           if (actionType === "transfer") {
-            if (status === 201) return "Created (201): Transfer COMMITTED with balanced double-entry journal. Balance: " + Number(data.balance_after).toLocaleString("en-US") + ".";
+            if (status === 201) return "Created (201): Transfer COMMITTED with balanced double-entry journal (1000 DEBIT / account CREDIT). Balance: " + Number(data.balance_after).toLocaleString("en-US") + ".";
             if (status === 200 && data && data.duplicate) return "Idempotent Replay (200 OK): Duplicate detected (duplicate: true). No duplicate journal created.";
             if (status === 422 && data && data.status === "REJECTED") return "Rejected by Risk Policy (422): Amount exceeds safe threshold.";
             if (status === 422 && data && data.status === "INSUFFICIENT_FUNDS") return "Insufficient Funds (422): Top up balance first.";
           }
+          if (actionType === "settle") {
+            if (status === 200 && data) return "Clearing Settlement Succeeded: " + Number(data.settled_amount).toLocaleString("en-US") + " moved from 1000 to 1010 SETTLEMENT_BANK.";
+            if (status === 422) return "No unsettled clearing balance (1000) to settle right now.";
+          }
           if (actionType === "balance") {
-            if (status === 200 && data) return "Balance for " + data.account_id + " (" + data.account_name + "): " + Number(data.balance).toLocaleString("en-US") + ".";
+            if (status === 200 && data) return "Balance for " + data.account_id + " (" + data.account_name + " / " + data.account_type + "): " + Number(data.balance).toLocaleString("en-US") + ".";
           }
           if (actionType === "topup") {
             if (status === 200 && data) return "Top-Up succeeded with balanced double-entry journal! Balance for " + data.account_id + ": " + Number(data.balance).toLocaleString("en-US") + ".";
@@ -1136,7 +1181,7 @@ const demoUIHTML = `<!DOCTYPE html>
 
     function applyStaticTranslations() {
       const tr = t();
-      document.title = tr.appTitle + " — v0.6.0";
+      document.title = tr.appTitle + " — v0.7.0";
       document.getElementById("appTitle").textContent = tr.appTitle;
       document.getElementById("appSubtitle").textContent = tr.appSubtitle;
       document.getElementById("versionLabel").textContent = tr.versionLabel;
@@ -1156,6 +1201,7 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("labelHighRiskAmount").textContent = tr.labelHighRiskAmount;
       document.getElementById("btnSendTransfer").textContent = tr.btnSendTransfer;
       document.getElementById("btnCheckBalance").textContent = tr.btnCheckBalance;
+      document.getElementById("btnSettleClearing").textContent = tr.btnSettleClearing;
       document.getElementById("btnTopUp").textContent = tr.btnTopUp;
       document.getElementById("btnHighRisk").textContent = tr.btnHighRisk;
 
@@ -1172,10 +1218,13 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("btnRefreshTB").textContent = tr.btnRefreshTB;
       document.getElementById("thTbAcc").textContent = tr.thTbAcc;
       document.getElementById("thTbName").textContent = tr.thTbName;
+      document.getElementById("thTbType").textContent = tr.thTbType;
       document.getElementById("thTbNormal").textContent = tr.thTbNormal;
       document.getElementById("thTbDebit").textContent = tr.thTbDebit;
       document.getElementById("thTbCredit").textContent = tr.thTbCredit;
-      document.getElementById("thTbBal").textContent = tr.thTbBal;
+      document.getElementById("thTbDebitBal").textContent = tr.thTbDebitBal;
+      document.getElementById("thTbCreditBal").textContent = tr.thTbCreditBal;
+      document.getElementById("thTbRecon").textContent = tr.thTbRecon;
 
       document.getElementById("auditTitle").textContent = tr.auditTitle;
       document.getElementById("auditDesc").textContent = tr.auditDesc;
@@ -1210,10 +1259,14 @@ const demoUIHTML = `<!DOCTYPE html>
     function generateInteractiveSummary() {
       const container = document.getElementById("smartSummaryCards");
       const locale = currentLang === "en" ? "en-US" : "id-ID";
-      const tb = cachedTBPayload || { balanced: true, variance: 0, total_debit: 0, total_credit: 0, accounts: [] };
+      const tb = cachedTBPayload || {
+        balanced: true, all_reconciled: true, all_normal_sides: true,
+        variance: 0, total_debit: 0, total_credit: 0, accounts: []
+      };
       const ent = cachedEntriesPayload || { count: 0, cash_inflow: 0, cash_outflow: 0, net_cashflow: 0, side_filter: "ALL" };
 
       const isBalanced = Boolean(tb.balanced);
+      const isReconciled = tb.all_reconciled !== undefined ? Boolean(tb.all_reconciled) : true;
       const totalDebit = Number(tb.total_debit || 0);
       const totalCredit = Number(tb.total_credit || 0);
       const variance = Number(tb.variance || 0);
@@ -1222,58 +1275,66 @@ const demoUIHTML = `<!DOCTYPE html>
       const netCF = Number(ent.net_cashflow !== undefined ? ent.net_cashflow : (inflow - outflow));
 
       const walletAcc = (tb.accounts || []).find(function(a) { return a.account_id === "acc-101"; });
+      const clrAcc = (tb.accounts || []).find(function(a) { return a.account_id === "1000"; });
       const walletBal = walletAcc ? Number(walletAcc.balance || 0) : 0;
+      const clrBal = clrAcc ? Number(clrAcc.balance || 0) : 0;
 
       if (currentLang === "en") {
         let impactText = outflow > inflow
-          ? "Outflows (" + outflow.toLocaleString(locale) + ") currently exceed top-up inflows (" + inflow.toLocaleString(locale) + "), drawing down wallet reserves."
+          ? "Outflows (" + outflow.toLocaleString(locale) + ") exceed top-up inflows (" + inflow.toLocaleString(locale) + "), drawing down wallet reserves."
           : "Top-up inflows (" + inflow.toLocaleString(locale) + ") cover or exceed transfer outflows (" + outflow.toLocaleString(locale) + "), keeping liquidity healthy.";
+        let clearingNote = clrBal > 0
+          ? "Unsettled clearing (1000) is " + clrBal.toLocaleString(locale) + "; settle to 1010 (SETTLEMENT_BANK) to clear transit funds."
+          : "Clearing account (1000) is fully settled (0).";
         let opinionText = walletBal < 300000
-          ? "Opinion: Wallet reserve (" + walletBal.toLocaleString(locale) + ") is getting lean; consider a top-up before executing large transfers."
-          : "Opinion: Double-entry integrity holds with zero variance and adequate buffer for normal transfers (≤ 1,000,000).";
+          ? "Opinion: Wallet reserve (" + walletBal.toLocaleString(locale) + ") is low; top up before large transfers."
+          : "Opinion: Double-entry balance, normal positions, and stored-vs-journal reconciliation are all intact.";
 
         container.innerHTML =
           '<div class="summary-box">' +
             '<div class="summary-box-title">' + t().sumBoxBalanceTitle + '</div>' +
-            '<p>Status: <strong>' + (isBalanced ? "BALANCED" : "UNBALANCED") + '</strong> (Variance: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
+            '<p>Ledger & TB: <strong>' + (isBalanced ? "BALANCED" : "UNBALANCED") + '</strong> (Variance: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
+            '<p>Reconciliation: <strong>' + (isReconciled ? "RECONCILED (100%)" : "DISCREPANCY DETECTED") + '</strong></p>' +
             '<p>Total DEBIT: <strong>' + totalDebit.toLocaleString(locale) + '</strong> | Total CREDIT: <strong>' + totalCredit.toLocaleString(locale) + '</strong></p>' +
-            '<p>Visible Audit Lines: <strong>' + (ent.count || 0) + '</strong> (' + (ent.side_filter || "ALL") + ')</p>' +
           '</div>' +
           '<div class="summary-box">' +
             '<div class="summary-box-title">' + t().sumBoxCashflowTitle + '</div>' +
             '<p>Inflow (Top-Up): <strong class="dir-credit">+' + inflow.toLocaleString(locale) + '</strong></p>' +
             '<p>Outflow (Transfer): <strong class="dir-debit">-' + outflow.toLocaleString(locale) + '</strong></p>' +
-            '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong></p>' +
+            '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong> | Clearing (1000): <strong>' + clrBal.toLocaleString(locale) + '</strong></p>' +
           '</div>' +
           '<div class="summary-box">' +
             '<div class="summary-box-title">' + t().sumBoxImpactTitle + '</div>' +
-            '<p>' + impactText + '</p>' +
+            '<p>' + impactText + ' ' + clearingNote + '</p>' +
             '<p>' + opinionText + '</p>' +
           '</div>';
       } else {
         let impactText = outflow > inflow
-          ? "Arus keluar transfer (" + outflow.toLocaleString(locale) + ") lebih besar dibanding top-up masuk (" + inflow.toLocaleString(locale) + "), sehingga menggerus cadangan saldo."
-          : "Arus masuk top-up (" + inflow.toLocaleString(locale) + ") mampu mengimbangi atau melampaui transfer keluar (" + outflow.toLocaleString(locale) + "), menjaga likuiditas tetap aman.";
+          ? "Arus keluar transfer (" + outflow.toLocaleString(locale) + ") melebihi top-up masuk (" + inflow.toLocaleString(locale) + "), sehingga menggerus cadangan saldo."
+          : "Arus masuk top-up (" + inflow.toLocaleString(locale) + ") mengimbangi atau melampaui transfer keluar (" + outflow.toLocaleString(locale) + "), menjaga likuiditas tetap aman.";
+        let clearingNote = clrBal > 0
+          ? "Sisa pos kliring (1000) sebesar " + clrBal.toLocaleString(locale) + "; lakukan Settle Clearing (1000 → 1010) agar dana transit terselesaikan."
+          : "Pos kliring (1000) sudah terselesaikan penuh (0).";
         let opinionText = walletBal < 300000
-          ? "Opini: Sisa saldo akun (" + walletBal.toLocaleString(locale) + ") mulai menipis; sebaiknya lakukan top-up sebelum transfer rutin agar tidak terkena INSUFFICIENT_FUNDS."
-          : "Opini: Pembukuan double-entry seimbang (selisih 0) dan bantalan saldo cukup sehat untuk transaksi normal (≤ 1.000.000).";
+          ? "Opini: Sisa saldo akun (" + walletBal.toLocaleString(locale) + ") menipis; lakukan top-up sebelum transfer rutin agar tidak terkena INSUFFICIENT_FUNDS."
+          : "Opini: Keseimbangan jurnal ganda, posisi saldo normal, dan rekonsiliasi saldo tersimpan vs jurnal berada dalam kondisi sehat.";
 
         container.innerHTML =
           '<div class="summary-box">' +
             '<div class="summary-box-title">' + t().sumBoxBalanceTitle + '</div>' +
-            '<p>Status Neraca: <strong>' + (isBalanced ? "BALANCE (Seimbang)" : "TIDAK BALANCE") + '</strong> (Selisih: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
+            '<p>Neraca & Jurnal: <strong>' + (isBalanced ? "BALANCE (Seimbang)" : "TIDAK BALANCE") + '</strong> (Selisih: <strong>' + variance.toLocaleString(locale) + '</strong>)</p>' +
+            '<p>Rekonsiliasi: <strong>' + (isReconciled ? "TEREKONSILIASI (100%)" : "ADA SELISIH") + '</strong></p>' +
             '<p>Total DEBIT: <strong>' + totalDebit.toLocaleString(locale) + '</strong> | Total CREDIT: <strong>' + totalCredit.toLocaleString(locale) + '</strong></p>' +
-            '<p>Baris Audit Tampil: <strong>' + (ent.count || 0) + '</strong> (Filter: <strong>' + (ent.side_filter || "ALL") + '</strong>)</p>' +
           '</div>' +
           '<div class="summary-box">' +
             '<div class="summary-box-title">' + t().sumBoxCashflowTitle + '</div>' +
             '<p>Kas Masuk (Top-Up): <strong class="dir-credit">+' + inflow.toLocaleString(locale) + '</strong></p>' +
             '<p>Kas Keluar (Transfer): <strong class="dir-debit">-' + outflow.toLocaleString(locale) + '</strong></p>' +
-            '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong></p>' +
+            '<p>Net Cashflow: <strong>' + (netCF >= 0 ? "+" : "") + netCF.toLocaleString(locale) + '</strong> | Kliring (1000): <strong>' + clrBal.toLocaleString(locale) + '</strong></p>' +
           '</div>' +
           '<div class="summary-box">' +
             '<div class="summary-box-title">' + t().sumBoxImpactTitle + '</div>' +
-            '<p>' + impactText + '</p>' +
+            '<p>' + impactText + ' ' + clearingNote + '</p>' +
             '<p>' + opinionText + '</p>' +
           '</div>';
       }
@@ -1317,9 +1378,7 @@ const demoUIHTML = `<!DOCTYPE html>
         document.getElementById("accountId").value = "acc-101";
         document.getElementById("amount").value = riskVal;
         await sendTransfer();
-        await loadTrialBalance();
-        await loadLedgerEntries(true);
-        generateInteractiveSummary();
+        await refreshAccountingViews();
       }
     }
 
@@ -1444,6 +1503,12 @@ const demoUIHTML = `<!DOCTYPE html>
       summaryEl.textContent = t().summarize(status, parsed, actionType);
     }
 
+    async function refreshAccountingViews() {
+      await loadTrialBalance();
+      await loadLedgerEntries(true);
+      generateInteractiveSummary();
+    }
+
     async function checkBalance() {
       const accRaw = document.getElementById("accountId").value.trim();
       if (!accRaw) {
@@ -1457,11 +1522,25 @@ const demoUIHTML = `<!DOCTYPE html>
         const res = await fetch("/v1/accounts/" + accId);
         const text = await res.text();
         renderResponse(res.status, res.statusText, "account-balance", text, "balance");
-        await loadTrialBalance();
-        await loadLedgerEntries(true);
-        generateInteractiveSummary();
+        await refreshAccountingViews();
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "balance");
+      }
+    }
+
+    async function settleClearing() {
+      document.getElementById("httpStatus").textContent = "...";
+      try {
+        const res = await fetch("/v1/clearing/settle", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ amount: 0 })
+        });
+        const text = await res.text();
+        renderResponse(res.status, res.statusText, "clearing-settle", text, "settle");
+        await refreshAccountingViews();
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err), "settle");
       }
     }
 
@@ -1475,9 +1554,7 @@ const demoUIHTML = `<!DOCTYPE html>
         });
         const text = await res.text();
         renderResponse(res.status, res.statusText, "account-topup", text, "topup");
-        await loadTrialBalance();
-        await loadLedgerEntries(true);
-        generateInteractiveSummary();
+        await refreshAccountingViews();
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "topup");
       }
@@ -1501,9 +1578,7 @@ const demoUIHTML = `<!DOCTYPE html>
         const text = await res.text();
         renderResponse(res.status, res.statusText, reqId, text, "transfer");
         if (res.status === 201) {
-          await loadTrialBalance();
-          await loadLedgerEntries(true);
-          generateInteractiveSummary();
+          await refreshAccountingViews();
         }
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "transfer");
@@ -1518,29 +1593,43 @@ const demoUIHTML = `<!DOCTYPE html>
 
       const locale = currentLang === "en" ? "en-US" : "id-ID";
       const isBal = Boolean(data.balanced);
+      const isRecon = data.all_reconciled !== undefined ? Boolean(data.all_reconciled) : true;
 
       badge.textContent = isBal
-        ? (currentLang === "en" ? "BALANCED (Variance: 0)" : "BALANCE (Selisih: 0)")
+        ? (currentLang === "en"
+            ? "BALANCED (" + (isRecon ? "RECONCILED" : "CHECK RECON") + ")"
+            : "BALANCE (" + (isRecon ? "TEREKONSILIASI" : "CEK REKONSILIASI") + ")")
         : (currentLang === "en" ? "UNBALANCED" : "TIDAK BALANCE");
-      badge.className = isBal ? "badge ok" : "badge warn";
+      badge.className = (isBal && isRecon) ? "badge ok" : "badge warn";
 
       totals.innerHTML =
-        '<div class="audit-pill">Total DEBIT: <strong class="dir-debit">' + Number(data.total_debit || 0).toLocaleString(locale) + '</strong></div>' +
-        '<div class="audit-pill">Total CREDIT: <strong class="dir-credit">' + Number(data.total_credit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Turnover DEBIT: " : "Mutasi DEBIT: ") + '<strong class="dir-debit">' + Number(data.total_debit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Turnover CREDIT: " : "Mutasi CREDIT: ") + '<strong class="dir-credit">' + Number(data.total_credit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "TB Debit Bal: " : "Saldo Debit TB: ") + '<strong>' + Number(data.sum_debit_bal || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "TB Credit Bal: " : "Saldo Kredit TB: ") + '<strong>' + Number(data.sum_credit_bal || 0).toLocaleString(locale) + '</strong></div>' +
         '<div class="audit-pill">' + (currentLang === "en" ? "Variance: " : "Selisih: ") + '<strong>' + Number(data.variance || 0).toLocaleString(locale) + '</strong></div>';
 
       (data.accounts || []).forEach(function(acc) {
         const tr = document.createElement("tr");
+        const reconLabel = acc.reconciled
+          ? (currentLang === "en" ? "OK" : "COCOK")
+          : (currentLang === "en" ? "DIFF" : "SELISIH");
         [
           acc.account_id,
           acc.account_name,
+          acc.account_type || "ASSET",
           acc.normal_side,
           Number(acc.total_debit || 0).toLocaleString(locale),
           Number(acc.total_credit || 0).toLocaleString(locale),
-          Number(acc.balance || 0).toLocaleString(locale)
-        ].forEach(function(val) {
+          Number(acc.debit_balance || 0).toLocaleString(locale),
+          Number(acc.credit_balance || 0).toLocaleString(locale),
+          reconLabel
+        ].forEach(function(val, idx) {
           const td = document.createElement("td");
           td.textContent = val;
+          if (idx === 8) {
+            td.className = acc.reconciled ? "status-ok" : "status-err";
+          }
           tr.appendChild(td);
         });
         tbody.appendChild(tr);
@@ -1708,9 +1797,7 @@ const demoUIHTML = `<!DOCTYPE html>
     applyStaticTranslations();
     renderTutorialStep();
     loadVersionInfo();
-    loadTrialBalance();
-    loadLedgerEntries(true);
-    generateInteractiveSummary();
+    refreshAccountingViews();
   </script>
 </body>
 </html>`
@@ -1760,6 +1847,59 @@ func main() {
 		resp, err := httpClient.Do(req)
 		if err != nil {
 			logger.Error("trial balance lookup failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf.Bytes())
+	})
+
+	mux.HandleFunc("GET /v1/reconciliation", func(w http.ResponseWriter, r *http.Request) {
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, ledgerURL+"/v1/reconciliation", nil)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed creating upstream request"})
+			return
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			logger.Error("reconciliation lookup failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf.Bytes())
+	})
+
+	mux.HandleFunc("POST /v1/clearing/settle", func(w http.ResponseWriter, r *http.Request) {
+		var req SettleClearingRequest
+		if r.Body != nil && r.ContentLength != 0 {
+			_ = json.NewDecoder(r.Body).Decode(&req)
+		}
+		body, err := json.Marshal(req)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed encoding payload"})
+			return
+		}
+		httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, ledgerURL+"/v1/clearing/settle", bytes.NewReader(body))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed creating upstream request"})
+			return
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+
+		resp, err := httpClient.Do(httpReq)
+		if err != nil {
+			logger.Error("clearing settlement failed", "error", err)
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
 			return
 		}
