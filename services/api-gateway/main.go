@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.7.1"
+	serviceVersion = "0.7.2"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -62,6 +62,29 @@ type RiskEvalResponse struct {
 
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
+		{
+			Version: "v0.7.2",
+			TypeID:  "PATCH — Highlight Walkthrough, Format WIB, Scroll JSON & Paginasi Audit (10 Row)",
+			TypeEN:  "PATCH — Walkthrough Highlight, WIB Date Format, Scrollable JSON & 10-Row Audit Pagination",
+			ID: LocalizedRelease{
+				Summary: "Menambahkan highlight target saat walkthrough otomatis, format tanggal/waktu WIB (contoh: Sabtu, 5 Desember 2026), kotak JSON dengan scroll internal, serta paginasi Buku Besar Audit maksimal 10 baris per halaman.",
+				Changes: []string{
+					"Memperbaiki scroll dan menambahkan highlight visual pada elemen target di setiap langkah Jalankan Sekali Jalan (Otomatis).",
+					"Memformat tanggal & waktu menjadi zona waktu WIB (contoh: Sabtu, 5 Desember 2026) pada Buku Besar Audit.",
+					"Membatasi tinggi kotak JSON response dengan scroll internal agar halaman tetap ringkas.",
+					"Membatasi tampilan Buku Besar Audit maksimal 10 baris per halaman dengan tombol Sebelumnya (Previous) dan Berikutnya (Next).",
+				},
+			},
+			EN: LocalizedRelease{
+				Summary: "Adds target element highlighting during auto walkthrough, WIB locale date formatting (e.g. Saturday, December 5, 2026), internally scrollable JSON box, and 10-row pagination in Ledger Audit.",
+				Changes: []string{
+					"Improved scrolling and added visual highlight focus on target elements during Run Full Walkthrough (Auto).",
+					"Formatted timestamps into WIB locale dates (e.g. Saturday, December 5, 2026) in the Ledger Audit table.",
+					"Capped JSON response box height with internal scrolling so the page stays compact.",
+					"Paginated Ledger Audit to at most 10 rows per page with Previous and Next navigation controls.",
+				},
+			},
+		},
 		{
 			Version: "v0.7.1",
 			TypeID:  "PATCH — Perbaikan Migrasi Akun Ekuitas, Refresh Summary Nyata & Validasi Ketat",
@@ -342,7 +365,13 @@ const demoUIHTML = `<!DOCTYPE html>
       border-radius: 12px;
       padding: 20px;
       margin-bottom: 18px;
-      scroll-margin-top: 72px;
+      scroll-margin-top: 76px;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+    .tour-highlight {
+      border-color: #60a5fa !important;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.28) !important;
+      scroll-margin-top: 84px;
     }
     .card-header {
       display: flex;
@@ -415,6 +444,7 @@ const demoUIHTML = `<!DOCTYPE html>
     .actions {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 12px;
       margin-top: 6px;
     }
@@ -469,8 +499,9 @@ const demoUIHTML = `<!DOCTYPE html>
       border-radius: 8px;
       background: #0c1015;
       border: 1px solid var(--border);
-      overflow-x: auto;
-      font-size: 0.84rem;
+      max-height: 270px;
+      overflow: auto;
+      font-size: 0.82rem;
     }
     .audit-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 14px 0; font-size: 0.86rem; }
     .audit-pill {
@@ -488,6 +519,15 @@ const demoUIHTML = `<!DOCTYPE html>
       white-space: nowrap;
     }
     th { color: var(--muted); font-weight: 600; background: var(--panel-soft); }
+    .pagination-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .page-info { font-size: 0.84rem; color: var(--muted); }
     .dir-credit { color: var(--ok); font-weight: 700; }
     .dir-debit { color: #93c5fd; font-weight: 700; }
     .status-ok { color: var(--ok); font-weight: 700; }
@@ -584,7 +624,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div class="version-pill">
           <span id="versionLabel"></span>
-          <span class="version-tag" id="headerVersion">v0.7.1</span>
+          <span class="version-tag" id="headerVersion">v0.7.2</span>
           <span style="color: var(--muted);">SemVer</span>
         </div>
       </div>
@@ -642,7 +682,7 @@ const demoUIHTML = `<!DOCTYPE html>
         <button type="button" class="action-btn secondary" id="btnSettleClearing" onclick="settleClearing()"></button>
       </div>
 
-      <div class="sub-panel">
+      <div class="sub-panel" id="riskTopupPanel">
         <div class="grid-form" style="margin-bottom: 12px;">
           <div>
             <label for="topupAmount" id="labelTopupAmount"></label>
@@ -765,6 +805,14 @@ const demoUIHTML = `<!DOCTYPE html>
           <tbody id="ledgerTableBody"></tbody>
         </table>
       </div>
+
+      <div class="pagination-bar">
+        <div class="page-info" id="auditPageInfo"></div>
+        <div class="actions" style="margin-top: 0;">
+          <button type="button" class="action-btn secondary" id="btnPrevPage" onclick="prevAuditPage()"></button>
+          <button type="button" class="action-btn secondary" id="btnNextPage" onclick="nextAuditPage()"></button>
+        </div>
+      </div>
     </div>
 
     <div class="card" id="sectionReleases">
@@ -787,18 +835,20 @@ const demoUIHTML = `<!DOCTYPE html>
   </div>
 
   <script>
+    const PAGE_SIZE = 10;
+
     const i18n = {
       id: {
         appTitle: "PulseLedger",
         appSubtitle: "Sistem microservices Go dengan kaidah double-entry global, settlement kliring, rekonsiliasi saldo, cek risiko & anti-ganda",
         versionLabel: "Versi Aktif",
         tutorialSectionTitle: "Tutorial Interaktif Langkah demi Langkah (Untuk Orang Awam)",
-        tutorialIntro: "Jalankan satu per satu atau klik \"Jalankan Sekali Jalan (Otomatis)\" untuk auto-scroll dan membuka dialog fokus berisi penjelasan bahasa awam.",
+        tutorialIntro: "Jalankan satu per satu atau klik \"Jalankan Sekali Jalan (Otomatis)\" untuk auto-scroll, menyorot elemen target, dan membuka penjelasan bahasa awam.",
         btnRunStep: "Jalankan Langkah Ini",
         btnAutoWalkthrough: "Jalankan Sekali Jalan (Otomatis)",
         btnPrevStep: "Sebelumnya",
         btnNextStep: "Berikutnya",
-        walkthroughIdle: "Siap dijalankan. Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk simulasi terpandu.",
+        walkthroughIdle: "Siap dijalankan. Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk simulasi terpandu dengan highlight target.",
         walkthroughRunning: function(idx, total, title) {
           return "Mode otomatis (" + idx + "/" + total + "): " + title;
         },
@@ -845,7 +895,7 @@ const demoUIHTML = `<!DOCTYPE html>
         thTbCreditBal: "Saldo CREDIT",
         thTbRecon: "Rekonsiliasi",
         auditTitle: "Buku Besar Audit (Jurnal Ganda DEBIT & CREDIT)",
-        auditDesc: "Menampilkan baris jurnal ganda asli (DEBIT dan CREDIT). Pilih tampilan khusus DEBIT, khusus CREDIT, atau keduanya, lalu atur rentang tanggal atau Seluruh Waktu.",
+        auditDesc: "Menampilkan baris jurnal ganda asli (DEBIT dan CREDIT) maksimal 10 baris per halaman dengan format waktu WIB.",
         labelSideFilter: "Filter Sisi Jurnal",
         optSideAll: "Keduanya (DEBIT & CREDIT)",
         optSideDebit: "Khusus DEBIT",
@@ -854,6 +904,11 @@ const demoUIHTML = `<!DOCTYPE html>
         labelToDate: "Sampai Tanggal (Akhir)",
         btnFilterRange: "Tampilkan Rentang Tanggal",
         btnAllTime: "Seluruh Waktu (Awal s.d. Saat Ini)",
+        btnPrevPage: "Previous (Sebelumnya)",
+        btnNextPage: "Next (Berikutnya)",
+        auditPageText: function(page, totalPages, totalRows) {
+          return "Halaman " + page + " dari " + totalPages + " (Maks. 10 baris/hal • Total " + totalRows + " baris)";
+        },
         thId: "ID Baris",
         thType: "Jenis",
         thSide: "Sisi Jurnal",
@@ -862,7 +917,7 @@ const demoUIHTML = `<!DOCTYPE html>
         thAmount: "Nominal",
         thStatus: "Status",
         thKey: "Kunci / Ref",
-        thTime: "Waktu (UTC)",
+        thTime: "Waktu (WIB)",
         releaseHistoryTitle: "Riwayat Versi & Peningkatan per Rilis (SemVer)",
         btnInspectVersion: "Lihat JSON /v1/version",
         semverExplanation: "Kaedah SemVer (MAJOR.MINOR.PATCH): MAJOR = perubahan besar/breaking, MINOR = fitur baru kompatibel, PATCH = perbaikan bug/stabilitas. Riwayat versi lama tetap ditampilkan.",
@@ -882,25 +937,29 @@ const demoUIHTML = `<!DOCTYPE html>
         confirmRiskNote: "Nominal di atas batas aman (1.000.000) akan ditolak otomatis oleh risk-service (422 REJECTED).",
         steps: [
           {
-            targetId: "sectionTester",
+            scrollTargetId: "sectionTester",
+            highlightTargetId: "btnCheckBalance",
             title: "Langkah 1: Cek Saldo Akun Awal",
             desc: "Sistem memeriksa saldo akun acc-101 dan mencatat jurnal pembukaan seimbang jika baru pertama kali diakses.",
             why: "Penjelasan awam: Seperti mengecek saldo rekening sebelum bertransaksi agar kita tahu dana mencukupi."
           },
           {
-            targetId: "sectionTester",
+            scrollTargetId: "sectionTester",
+            highlightTargetId: "btnSendTransfer",
             title: "Langkah 2: Kirim Transfer Valid (COMMITTED)",
             desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru sehingga tercatat COMMITTED dan jurnal ganda seimbang ke pos kliring 1000.",
             why: "Penjelasan awam: Transfer sah mencatat CREDIT pada akun pengirim dan DEBIT pada akun kliring (1000) dengan nilai sama."
           },
           {
-            targetId: "sectionTester",
+            scrollTargetId: "sectionTester",
+            highlightTargetId: "idemKey",
             title: "Langkah 3: Uji Anti-Potong-Ganda (Idempotency)",
             desc: "Sistem mengirim ulang request dengan kunci yang sama persis. Hasilnya \"duplicate\": true tanpa mencatat jurnal ganda baru.",
             why: "Penjelasan awam: Jika koneksi terputus lalu klik kirim ulang, pembukuan tidak akan menduplikasi transaksi."
           },
           {
-            targetId: "sectionSmartSummary",
+            scrollTargetId: "sectionSmartSummary",
+            highlightTargetId: "sectionSmartSummary",
             title: "Langkah 4: Uji Risiko Tinggi, Summary AI, Neraca & Rekonsiliasi",
             desc: "Sistem menguji nominal risiko tinggi (5.000.000), lalu memperbarui Summary Interaktif, Neraca Saldo, Rekonsiliasi, dan Buku Besar.",
             why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara neraca saldo dan rekonsiliasi memastikan pembukuan akurat."
@@ -938,12 +997,12 @@ const demoUIHTML = `<!DOCTYPE html>
         appSubtitle: "Go microservices system with global double-entry standards, clearing settlement, balance reconciliation, risk checks & idempotency",
         versionLabel: "Active Release",
         tutorialSectionTitle: "Interactive Step-by-Step Walkthrough (Beginner-Friendly)",
-        tutorialIntro: "Run step by step or click \"Run Full Walkthrough (Auto)\" to auto-scroll and open focused plain-language dialogs.",
+        tutorialIntro: "Run step by step or click \"Run Full Walkthrough (Auto)\" to auto-scroll, highlight target controls, and read plain-language explanations.",
         btnRunStep: "Run This Step",
         btnAutoWalkthrough: "Run Full Walkthrough (Auto)",
         btnPrevStep: "Previous",
         btnNextStep: "Next",
-        walkthroughIdle: "Ready. Click \"Run Full Walkthrough (Auto)\" for a guided run with auto-scroll and focused dialogs.",
+        walkthroughIdle: "Ready. Click \"Run Full Walkthrough (Auto)\" for a guided run with target highlights.",
         walkthroughRunning: function(idx, total, title) {
           return "Auto walkthrough (" + idx + "/" + total + "): " + title;
         },
@@ -990,7 +1049,7 @@ const demoUIHTML = `<!DOCTYPE html>
         thTbCreditBal: "Credit Balance",
         thTbRecon: "Reconciliation",
         auditTitle: "Ledger Audit Book (Balanced DEBIT & CREDIT)",
-        auditDesc: "Shows actual double-entry journal legs (DEBIT and CREDIT). Choose DEBIT only, CREDIT only, or Both, and set a date range or All Time.",
+        auditDesc: "Shows actual double-entry journal legs (DEBIT and CREDIT) up to 10 rows per page with WIB timestamps.",
         labelSideFilter: "Journal Side Filter",
         optSideAll: "Both (DEBIT & CREDIT)",
         optSideDebit: "DEBIT Only",
@@ -999,6 +1058,11 @@ const demoUIHTML = `<!DOCTYPE html>
         labelToDate: "To Date (End)",
         btnFilterRange: "Apply Date Range",
         btnAllTime: "All Time (Inception to Now)",
+        btnPrevPage: "Previous",
+        btnNextPage: "Next",
+        auditPageText: function(page, totalPages, totalRows) {
+          return "Page " + page + " of " + totalPages + " (Max 10 rows/page • Total " + totalRows + " rows)";
+        },
         thId: "Line ID",
         thType: "Type",
         thSide: "Journal Side",
@@ -1007,7 +1071,7 @@ const demoUIHTML = `<!DOCTYPE html>
         thAmount: "Amount",
         thStatus: "Status",
         thKey: "Key / Ref",
-        thTime: "Time (UTC)",
+        thTime: "Time (WIB)",
         releaseHistoryTitle: "Release History & Changes per Version (SemVer)",
         btnInspectVersion: "View /v1/version JSON",
         semverExplanation: "SemVer rule (MAJOR.MINOR.PATCH): MAJOR = breaking change, MINOR = backward-compatible feature, PATCH = bug fix or stability improvement. Older releases stay visible.",
@@ -1027,25 +1091,29 @@ const demoUIHTML = `<!DOCTYPE html>
         confirmRiskNote: "Amounts above safe threshold (1,000,000) are rejected automatically by risk-service (422 REJECTED).",
         steps: [
           {
-            targetId: "sectionTester",
+            scrollTargetId: "sectionTester",
+            highlightTargetId: "btnCheckBalance",
             title: "Step 1: Check Initial Account Balance",
             desc: "Checks balance for acc-101 and records a balanced opening journal if accessed for the first time.",
             why: "Plain-language explanation: Like checking your balance first so you know funds are available before a transfer."
           },
           {
-            targetId: "sectionTester",
+            scrollTargetId: "sectionTester",
+            highlightTargetId: "btnSendTransfer",
             title: "Step 2: Send Valid Transfer (COMMITTED)",
             desc: "Sends a 250,000 transfer with a fresh unique key so it commits (COMMITTED) with a balanced double-entry journal to clearing account 1000.",
             why: "Plain-language explanation: A valid transfer credits the source account and debits clearing account 1000 by the exact same amount."
           },
           {
-            targetId: "sectionTester",
+            scrollTargetId: "sectionTester",
+            highlightTargetId: "idemKey",
             title: "Step 3: Test Idempotency (Duplicate Guard)",
             desc: "Replays the exact same request key. The response shows \"duplicate\": true without creating a duplicate journal.",
             why: "Plain-language explanation: If your connection drops and you retry, the system prevents double-posting."
           },
           {
-            targetId: "sectionSmartSummary",
+            scrollTargetId: "sectionSmartSummary",
+            highlightTargetId: "sectionSmartSummary",
             title: "Step 4: Test High-Risk Rejection, AI Summary, Trial Balance & Recon",
             desc: "Tests a high-risk amount (5,000,000), then refreshes Interactive Summary, Trial Balance, Reconciliation, and Ledger Audit.",
             why: "Plain-language explanation: High-risk transfers are blocked automatically, while Trial Balance and reconciliation verify accounting accuracy."
@@ -1082,6 +1150,7 @@ const demoUIHTML = `<!DOCTYPE html>
 
     let currentLang = "id";
     let currentStepIndex = 0;
+    let currentAuditPage = 1;
     let cachedVersionPayload = null;
     let cachedTBPayload = null;
     let cachedEntriesPayload = null;
@@ -1091,6 +1160,47 @@ const demoUIHTML = `<!DOCTYPE html>
 
     function t() {
       return i18n[currentLang];
+    }
+
+    function formatWIBDate(isoStr) {
+      if (!isoStr) return "-";
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return isoStr;
+      const loc = currentLang === "en" ? "en-US" : "id-ID";
+      const datePart = new Intl.DateTimeFormat(loc, {
+        timeZone: "Asia/Jakarta",
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric"
+      }).format(d);
+      const timePart = new Intl.DateTimeFormat(loc, {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).format(d);
+      return datePart + " • " + timePart + " WIB";
+    }
+
+    function clearHighlights() {
+      document.querySelectorAll(".tour-highlight").forEach(function(el) {
+        el.classList.remove("tour-highlight");
+      });
+    }
+
+    function focusTargetElement(scrollId, highlightId) {
+      clearHighlights();
+      const hlEl = document.getElementById(highlightId) || document.getElementById(scrollId);
+      const scEl = document.getElementById(scrollId) || hlEl;
+      if (hlEl) {
+        hlEl.classList.add("tour-highlight");
+      }
+      if (scEl) {
+        const y = scEl.getBoundingClientRect().top + window.scrollY - 76;
+        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+      }
     }
 
     function showValidation(elId, msg) {
@@ -1180,14 +1290,21 @@ const demoUIHTML = `<!DOCTYPE html>
       btnNext.textContent = isLast ? t().modalFinish : t().modalNext;
       btnNext.onclick = async function() {
         closeModal();
-        if (onNext) await onNext();
+        if (onNext) {
+          await onNext();
+        } else {
+          clearHighlights();
+        }
       };
 
       const btnClose = document.createElement("button");
       btnClose.type = "button";
       btnClose.className = "action-btn secondary";
       btnClose.textContent = t().modalNo;
-      btnClose.onclick = closeModal;
+      btnClose.onclick = function() {
+        closeModal();
+        clearHighlights();
+      };
 
       actions.appendChild(btnNext);
       actions.appendChild(btnClose);
@@ -1196,13 +1313,6 @@ const demoUIHTML = `<!DOCTYPE html>
 
     function closeModal() {
       document.getElementById("modalBackdrop").classList.remove("open");
-    }
-
-    function scrollToSection(id) {
-      const el = document.getElementById(id);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
     }
 
     function setLanguage(lang) {
@@ -1220,7 +1330,7 @@ const demoUIHTML = `<!DOCTYPE html>
 
     function applyStaticTranslations() {
       const tr = t();
-      document.title = tr.appTitle + " — v0.7.1";
+      document.title = tr.appTitle + " — v0.7.2";
       document.getElementById("appTitle").textContent = tr.appTitle;
       document.getElementById("appSubtitle").textContent = tr.appSubtitle;
       document.getElementById("versionLabel").textContent = tr.versionLabel;
@@ -1275,6 +1385,8 @@ const demoUIHTML = `<!DOCTYPE html>
       document.getElementById("labelToDate").textContent = tr.labelToDate;
       document.getElementById("btnFilterRange").textContent = tr.btnFilterRange;
       document.getElementById("btnAllTime").textContent = tr.btnAllTime;
+      document.getElementById("btnPrevPage").textContent = tr.btnPrevPage;
+      document.getElementById("btnNextPage").textContent = tr.btnNextPage;
       document.getElementById("thId").textContent = tr.thId;
       document.getElementById("thType").textContent = tr.thType;
       document.getElementById("thSide").textContent = tr.thSide;
@@ -1303,7 +1415,7 @@ const demoUIHTML = `<!DOCTYPE html>
       try {
         await loadTrialBalance();
         await loadLedgerEntries(true);
-        lastSummaryRefreshedAt = new Date().toLocaleTimeString(currentLang === "en" ? "en-US" : "id-ID", { hour12: false });
+        lastSummaryRefreshedAt = new Date().toLocaleTimeString(currentLang === "en" ? "en-US" : "id-ID", { hour12: false }) + " WIB";
         generateInteractiveSummary(true);
       } finally {
         btn.disabled = false;
@@ -1347,7 +1459,7 @@ const demoUIHTML = `<!DOCTYPE html>
           ? "Unsettled clearing (1000) is " + clrBal.toLocaleString(locale) + "; settle to 1010 (SETTLEMENT_BANK) to clear transit funds."
           : "Clearing account (1000) is fully settled (0).";
         let opinionText = !isReconciled
-          ? "Opinion: Stored-vs-ledger reconciliation has a discrepancy on at least one account; verify opening balances or reset test DB."
+          ? "Opinion: Stored-vs-ledger reconciliation has a discrepancy on at least one account; reset DB tables or start fresh so opening balances match journal lines."
           : (walletBal < 300000
               ? "Opinion: Wallet reserve (" + walletBal.toLocaleString(locale) + ") is low; top up before large transfers."
               : "Opinion: Double-entry balance, normal positions, and stored-vs-journal reconciliation are all intact.");
@@ -1378,7 +1490,7 @@ const demoUIHTML = `<!DOCTYPE html>
           ? "Sisa pos kliring (1000) sebesar " + clrBal.toLocaleString(locale) + "; lakukan Settle Clearing (1000 → 1010) agar dana transit terselesaikan."
           : "Pos kliring (1000) sudah terselesaikan penuh (0).";
         let opinionText = !isReconciled
-          ? "Opini: Ada selisih rekonsiliasi antara saldo tersimpan dan mutasi jurnal pada minimal satu akun; periksa data saldo awal atau gunakan database bersih."
+          ? "Opini: Ada SELISIH rekonsiliasi antara saldo tersimpan dan mutasi jurnal pada minimal satu akun; kosongkan/reset tabel DB agar saldo awal dan jurnal sinkron."
           : (walletBal < 300000
               ? "Opini: Sisa saldo akun (" + walletBal.toLocaleString(locale) + ") menipis; lakukan top-up sebelum transfer rutin agar tidak terkena INSUFFICIENT_FUNDS."
               : "Opini: Keseimbangan jurnal ganda, posisi saldo normal, dan rekonsiliasi saldo tersimpan vs jurnal berada dalam kondisi sehat.");
@@ -1428,7 +1540,7 @@ const demoUIHTML = `<!DOCTYPE html>
       currentStepIndex = idx;
       renderTutorialStep();
       const step = t().steps[idx];
-      scrollToSection(step.targetId);
+      focusTargetElement(step.scrollTargetId, step.highlightTargetId);
 
       if (idx === 0) {
         document.getElementById("accountId").value = "acc-101";
@@ -1452,6 +1564,7 @@ const demoUIHTML = `<!DOCTYPE html>
         await sendTransfer();
         await refreshAccountingViews();
       }
+      focusTargetElement(step.scrollTargetId, step.highlightTargetId);
     }
 
     async function runCurrentTutorialStep() {
@@ -1470,6 +1583,7 @@ const demoUIHTML = `<!DOCTYPE html>
       const runStepAt = async function(idx) {
         if (idx >= steps.length) {
           isBusy = false;
+          clearHighlights();
           document.getElementById("walkthroughStatus").textContent = t().walkthroughDone;
           return;
         }
@@ -1495,11 +1609,15 @@ const demoUIHTML = `<!DOCTYPE html>
     function nextTutorialStep() {
       currentStepIndex = (currentStepIndex + 1) % t().steps.length;
       renderTutorialStep();
+      const st = t().steps[currentStepIndex];
+      focusTargetElement(st.scrollTargetId, st.highlightTargetId);
     }
 
     function prevTutorialStep() {
       currentStepIndex = (currentStepIndex - 1 + t().steps.length) % t().steps.length;
       renderTutorialStep();
+      const st = t().steps[currentStepIndex];
+      focusTargetElement(st.scrollTargetId, st.highlightTargetId);
     }
 
     function requestTopUpConfirm() {
@@ -1578,7 +1696,7 @@ const demoUIHTML = `<!DOCTYPE html>
     async function refreshAccountingViews() {
       await loadTrialBalance();
       await loadLedgerEntries(true);
-      lastSummaryRefreshedAt = new Date().toLocaleTimeString(currentLang === "en" ? "en-US" : "id-ID", { hour12: false });
+      lastSummaryRefreshedAt = new Date().toLocaleTimeString(currentLang === "en" ? "en-US" : "id-ID", { hour12: false }) + " WIB";
       generateInteractiveSummary(false);
     }
 
@@ -1724,6 +1842,7 @@ const demoUIHTML = `<!DOCTYPE html>
     }
 
     function onSideFilterChange() {
+      currentAuditPage = 1;
       const hasRange = Boolean(document.getElementById("fromDate").value || document.getElementById("toDate").value);
       loadLedgerEntries(!hasRange);
     }
@@ -1731,6 +1850,9 @@ const demoUIHTML = `<!DOCTYPE html>
     function renderAuditTable(data) {
       const totalsEl = document.getElementById("auditTotals");
       const tbody = document.getElementById("ledgerTableBody");
+      const pageInfoEl = document.getElementById("auditPageInfo");
+      const btnPrev = document.getElementById("btnPrevPage");
+      const btnNext = document.getElementById("btnNextPage");
       tbody.innerHTML = "";
 
       const locale = currentLang === "en" ? "en-US" : "id-ID";
@@ -1742,10 +1864,22 @@ const demoUIHTML = `<!DOCTYPE html>
         '<div class="audit-pill">Total DEBIT: <strong class="dir-debit">' + debitFmt + '</strong></div>' +
         '<div class="audit-pill">Total CREDIT: <strong class="dir-credit">' + creditFmt + '</strong></div>' +
         '<div class="audit-pill">' + (currentLang === "en" ? "Variance: " : "Selisih: ") + '<strong>' + varFmt + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Rows Shown: " : "Baris Tampil: ") + '<strong>' + (data.count || 0) + '</strong></div>';
+        '<div class="audit-pill">' + (currentLang === "en" ? "Total Rows: " : "Total Baris: ") + '<strong>' + (data.count || 0) + '</strong></div>';
 
-      const rows = Array.isArray(data.legs) && data.legs.length > 0 ? data.legs : (data.entries || []);
-      rows.forEach(function(row) {
+      const allRows = Array.isArray(data.legs) && data.legs.length > 0 ? data.legs : (data.entries || []);
+      const totalRows = allRows.length;
+      const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+      if (currentAuditPage > totalPages) currentAuditPage = totalPages;
+      if (currentAuditPage < 1) currentAuditPage = 1;
+
+      const startIdx = (currentAuditPage - 1) * PAGE_SIZE;
+      const pageRows = allRows.slice(startIdx, startIdx + PAGE_SIZE);
+
+      pageInfoEl.textContent = t().auditPageText(currentAuditPage, totalPages, totalRows);
+      btnPrev.disabled = currentAuditPage <= 1;
+      btnNext.disabled = currentAuditPage >= totalPages;
+
+      pageRows.forEach(function(row) {
         const side = row.side || row.direction || "";
         const tr = document.createElement("tr");
         const cells = [
@@ -1757,7 +1891,7 @@ const demoUIHTML = `<!DOCTYPE html>
           Number(row.amount).toLocaleString(locale),
           row.status,
           row.idempotency_key,
-          row.created_at
+          formatWIBDate(row.created_at)
         ];
         cells.forEach(function(val, idx) {
           const td = document.createElement("td");
@@ -1771,10 +1905,31 @@ const demoUIHTML = `<!DOCTYPE html>
       });
     }
 
+    function prevAuditPage() {
+      if (currentAuditPage > 1) {
+        currentAuditPage--;
+        if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+      }
+    }
+
+    function nextAuditPage() {
+      const allRows = cachedEntriesPayload
+        ? (Array.isArray(cachedEntriesPayload.legs) && cachedEntriesPayload.legs.length > 0
+            ? cachedEntriesPayload.legs
+            : (cachedEntriesPayload.entries || []))
+        : [];
+      const totalPages = Math.max(1, Math.ceil(allRows.length / PAGE_SIZE));
+      if (currentAuditPage < totalPages) {
+        currentAuditPage++;
+        if (cachedEntriesPayload) renderAuditTable(cachedEntriesPayload);
+      }
+    }
+
     async function loadLedgerEntries(allTime) {
       if (!allTime && !validateDateInputs()) {
         return;
       }
+      currentAuditPage = 1;
       const fromVal = document.getElementById("fromDate").value;
       const toVal = document.getElementById("toDate").value;
       const sideVal = document.getElementById("sideFilter").value || "ALL";
