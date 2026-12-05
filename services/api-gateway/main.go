@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	serviceVersion = "0.4.0"
+	serviceVersion = "0.5.0"
 	versioningSpec = "SemVer 2.0.0 (MAJOR.MINOR.PATCH)"
 )
 
@@ -59,13 +59,34 @@ type RiskEvalResponse struct {
 func buildReleaseHistory() []ReleaseEntry {
 	return []ReleaseEntry{
 		{
+			Version: "v0.5.0",
+			TypeID:  "MINOR — Double-Entry Akuntansi Balance & Neraca Saldo",
+			TypeEN:  "MINOR — Balanced Double-Entry Bookkeeping & Trial Balance",
+			ID: LocalizedRelease{
+				Summary: "Pencatatan jurnal ganda seimbang (DEBIT = CREDIT) dengan akun kliring (1000) dan ekuitas top-up (3000), validasi sebelum commit, serta endpoint & panel Neraca Saldo (Trial Balance).",
+				Changes: []string{
+					"Menambahkan jurnal ganda (journal_entries & journal_lines) pada TOPUP dan TRANSFER dengan validasi wajib balance sebelum commit.",
+					"Menambahkan akun sistem 1000 (CASH_CLEARING) dan 3000 (EQUITY_TOPUP) agar setiap transaksi memiliki pasangan debit dan kredit yang seimbang.",
+					"Menambahkan endpoint GET /v1/trial-balance dan panel Neraca Saldo di UI untuk memverifikasi total DEBIT = total CREDIT.",
+				},
+			},
+			EN: LocalizedRelease{
+				Summary: "Balanced double-entry journals (DEBIT = CREDIT) with clearing (1000) and top-up equity (3000) accounts, pre-commit balance checks, and Trial Balance endpoint & UI.",
+				Changes: []string{
+					"Added double-entry journals (journal_entries & journal_lines) on TOPUP and TRANSFER with pre-commit balance validation.",
+					"Added system accounts 1000 (CASH_CLEARING) and 3000 (EQUITY_TOPUP) so every transaction has balanced debit and credit legs.",
+					"Added GET /v1/trial-balance endpoint and Trial Balance card in UI to verify total DEBIT equals total CREDIT.",
+				},
+			},
+		},
+		{
 			Version: "v0.4.0",
 			TypeID:  "MINOR — Audit Debit/Kredit, Popup Konfirmasi & Fokus Tutorial",
 			TypeEN:  "MINOR — Debit/Credit Audit, Confirm Modals & Focused Walkthrough",
 			ID: LocalizedRelease{
-				Summary: "Pencatatan top-up sebagai CREDIT & transfer sebagai DEBIT, filter rentang tanggal/seluruh waktu, popup konfirmasi, nominal kustom, fixed header, dan perbaikan double-click langkah 2.",
+				Summary: "Pencatatan top-up dan transfer di riwayat audit, filter rentang tanggal/seluruh waktu, popup konfirmasi, nominal kustom, fixed header, dan perbaikan double-click langkah 2.",
 				Changes: []string{
-					"Top-up (CREDIT) dan transfer (DEBIT) tercatat di riwayat ledger lengkap dengan ringkasan saldo masuk/keluar.",
+					"Top-up dan transfer tercatat di riwayat ledger lengkap dengan ringkasan saldo masuk/keluar.",
 					"Menambahkan filter rentang tanggal (dari – sampai) serta mode seluruh waktu (dari awal sampai saat ini).",
 					"Menambahkan popup konfirmasi yakin/tidak untuk top-up (dengan nominal bebas) dan preset risiko tinggi (dengan nominal kustom).",
 					"Menjadikan bar bahasa (ID/EN) dan versi berposisi fixed agar tidak bergeser saat ganti bahasa.",
@@ -74,9 +95,9 @@ func buildReleaseHistory() []ReleaseEntry {
 				},
 			},
 			EN: LocalizedRelease{
-				Summary: "Top-up CREDIT & transfer DEBIT ledger audit, date-range or all-time filters, confirmation modals, custom amounts, fixed top bar, and step-2 double-click guard.",
+				Summary: "Top-up and transfer audit history, date-range or all-time filters, confirmation modals, custom amounts, fixed top bar, and step-2 double-click guard.",
 				Changes: []string{
-					"Recorded top-up (CREDIT) and transfer (DEBIT) entries in ledger history with inflow/outflow totals.",
+					"Recorded top-up and transfer entries in ledger history with inflow/outflow totals.",
 					"Added date-range filtering (from – to) as well as all-time view from inception to now.",
 					"Added confirmation modals for custom-amount top-up and custom-amount high-risk presets.",
 					"Fixed the language switcher (ID/EN) and version badge position so switching languages never shifts layout.",
@@ -203,17 +224,8 @@ const demoUIHTML = `<!DOCTYPE html>
       align-items: center;
       gap: 12px;
     }
-    .brand-mini {
-      font-weight: 700;
-      font-size: 0.95rem;
-      white-space: nowrap;
-    }
-    .fixed-right {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-shrink: 0;
-    }
+    .brand-mini { font-weight: 700; font-size: 0.95rem; white-space: nowrap; }
+    .fixed-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
     .version-pill {
       display: inline-flex;
       align-items: center;
@@ -251,15 +263,8 @@ const demoUIHTML = `<!DOCTYPE html>
       cursor: pointer;
       min-width: 38px;
     }
-    .lang-btn.active {
-      background: var(--accent);
-      color: #fff;
-    }
-    .container {
-      max-width: 1020px;
-      margin: 18px auto 56px;
-      padding: 0 20px;
-    }
+    .lang-btn.active { background: var(--accent); color: #fff; }
+    .container { max-width: 1020px; margin: 18px auto 56px; padding: 0 20px; }
     h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.01em; }
     .subtitle { color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
     .card {
@@ -287,6 +292,10 @@ const demoUIHTML = `<!DOCTYPE html>
       background: rgba(59, 130, 246, 0.16);
       color: #93c5fd;
     }
+    .badge.ok {
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+    }
     .tutorial-box {
       background: var(--panel-soft);
       border: 1px solid #35495e;
@@ -294,12 +303,7 @@ const demoUIHTML = `<!DOCTYPE html>
       padding: 16px;
       margin-top: 12px;
     }
-    .step-indicator {
-      font-size: 0.8rem;
-      color: #93c5fd;
-      font-weight: 700;
-      margin-bottom: 4px;
-    }
+    .step-indicator { font-size: 0.8rem; color: #93c5fd; font-weight: 700; margin-bottom: 4px; }
     .step-title { font-size: 1.03rem; font-weight: 700; margin: 0 0 6px; }
     .step-desc, .step-why { margin: 0 0 8px; font-size: 0.9rem; }
     .step-why { color: var(--muted); }
@@ -325,12 +329,7 @@ const demoUIHTML = `<!DOCTYPE html>
       padding: 14px;
       margin-top: 14px;
     }
-    label {
-      display: block;
-      font-size: 0.82rem;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px; }
     input {
       width: 100%;
       padding: 9px 11px;
@@ -340,11 +339,7 @@ const demoUIHTML = `<!DOCTYPE html>
       color: var(--text);
       font-size: 0.9rem;
     }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
     button.action-btn {
       border: none;
       border-radius: 8px;
@@ -388,28 +383,15 @@ const demoUIHTML = `<!DOCTYPE html>
       overflow-x: auto;
       font-size: 0.84rem;
     }
-    .audit-summary {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin: 12px 0;
-      font-size: 0.86rem;
-    }
+    .audit-summary { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; font-size: 0.86rem; }
     .audit-pill {
       background: var(--panel-soft);
       border: 1px solid var(--border);
       padding: 6px 12px;
       border-radius: 8px;
     }
-    .audit-table-wrap {
-      overflow-x: auto;
-      margin-top: 10px;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.84rem;
-    }
+    .audit-table-wrap { overflow-x: auto; margin-top: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
     th, td {
       padding: 9px 10px;
       border-bottom: 1px solid var(--border);
@@ -481,7 +463,7 @@ const demoUIHTML = `<!DOCTYPE html>
         </div>
         <div class="version-pill">
           <span id="versionLabel"></span>
-          <span class="version-tag" id="headerVersion">v0.4.0</span>
+          <span class="version-tag" id="headerVersion">v0.5.0</span>
           <span style="color: var(--muted);">SemVer</span>
         </div>
       </div>
@@ -565,6 +547,33 @@ const demoUIHTML = `<!DOCTYPE html>
       <pre id="responseBox"></pre>
     </div>
 
+    <div class="card" id="sectionTrialBalance">
+      <div class="card-header">
+        <h2 class="card-title" id="tbTitle"></h2>
+        <div class="actions">
+          <span class="badge ok" id="tbBadge"></span>
+          <button type="button" class="action-btn secondary" id="btnRefreshTB" onclick="loadTrialBalance()"></button>
+        </div>
+      </div>
+      <div style="color: var(--muted); font-size: 0.86rem;" id="tbDesc"></div>
+      <div class="audit-summary" id="tbTotals"></div>
+      <div class="audit-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th id="thTbAcc"></th>
+              <th id="thTbName"></th>
+              <th id="thTbNormal"></th>
+              <th id="thTbDebit"></th>
+              <th id="thTbCredit"></th>
+              <th id="thTbBal"></th>
+            </tr>
+          </thead>
+          <tbody id="tbTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="card" id="sectionAudit">
       <div class="card-header">
         <h2 class="card-title" id="auditTitle"></h2>
@@ -618,7 +627,6 @@ const demoUIHTML = `<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- Modal Konfirmasi & Fokus Tutorial -->
   <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
     <div class="modal-card">
       <h3 class="modal-title" id="modalTitle"></h3>
@@ -632,19 +640,19 @@ const demoUIHTML = `<!DOCTYPE html>
     const i18n = {
       id: {
         appTitle: "PulseLedger",
-        appSubtitle: "Sistem microservices Go untuk evaluasi risiko, pembukuan debit/kredit, dan buku besar anti-ganda",
+        appSubtitle: "Sistem microservices Go dengan pembukuan double-entry seimbang (DEBIT = CREDIT), cek risiko, dan anti-ganda",
         versionLabel: "Versi Aktif",
         tutorialSectionTitle: "Tutorial Interaktif Langkah demi Langkah (Untuk Orang Awam)",
-        tutorialIntro: "Anda bisa menjalankan per langkah atau klik \"Jalankan Sekali Jalan (Otomatis)\" yang akan menggulir ke bagian terkait dan membuka dialog penjelasan untuk setiap langkah.",
+        tutorialIntro: "Jalankan satu per satu atau klik \"Jalankan Sekali Jalan (Otomatis)\" untuk auto-scroll dan membuka dialog fokus berisi penjelasan bahasa awam.",
         btnRunStep: "Jalankan Langkah Ini",
         btnAutoWalkthrough: "Jalankan Sekali Jalan (Otomatis)",
         btnPrevStep: "Sebelumnya",
         btnNextStep: "Berikutnya",
-        walkthroughIdle: "Siap dijalankan. Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk simulasi terpandu dengan auto-scroll dan dialog fokus.",
+        walkthroughIdle: "Siap dijalankan. Klik \"Jalankan Sekali Jalan (Otomatis)\" untuk simulasi terpandu.",
         walkthroughRunning: function(idx, total, title) {
           return "Mode otomatis (" + idx + "/" + total + "): " + title;
         },
-        walkthroughDone: "Tutorial otomatis selesai! Seluruh alur saldo, transfer COMMITTED, anti-ganda, dan batas risiko telah diperagakan.",
+        walkthroughDone: "Tutorial otomatis selesai! Jurnal ganda dan neraca saldo sudah terverifikasi.",
         testerTitle: "Panel Transaksi, Saldo, Top-Up & Batas Risiko",
         labelIdemKey: "Idempotency Key (Kunci Anti-Potong-Ganda)",
         labelAccountId: "Account ID",
@@ -658,15 +666,24 @@ const demoUIHTML = `<!DOCTYPE html>
         plainResultDefault: "Penjelasan hasil dalam bahasa sederhana akan muncul di sini setelah Anda menjalankan aksi.",
         labelHttpStatus: "Status HTTP:",
         labelReqId: "Request ID:",
-        auditTitle: "Buku Besar Audit (Pembukuan DEBIT & CREDIT)",
-        auditDesc: "Mencatat seluruh top-up (CREDIT / saldo masuk) dan transfer (DEBIT / saldo keluar). Pilih rentang tanggal atau klik \"Seluruh Waktu\" untuk melihat dari awal sampai saat ini.",
+        tbTitle: "Neraca Saldo / Trial Balance (Verifikasi Double-Entry)",
+        tbDesc: "Memastikan setiap transaksi berpasangan seimbang (Total DEBIT = Total CREDIT, Selisih = 0) dengan akun kliring (1000) dan ekuitas top-up (3000).",
+        btnRefreshTB: "Segarkan Neraca Saldo",
+        thTbAcc: "Kode Akun",
+        thTbName: "Nama Akun",
+        thTbNormal: "Saldo Normal",
+        thTbDebit: "Total DEBIT",
+        thTbCredit: "Total CREDIT",
+        thTbBal: "Saldo Akun",
+        auditTitle: "Buku Besar Audit (Jurnal Ganda DEBIT & CREDIT)",
+        auditDesc: "Mencatat top-up dan transfer dengan jurnal ganda yang seimbang. Pilih rentang tanggal atau \"Seluruh Waktu\" dari awal sampai saat ini.",
         labelFromDate: "Dari Tanggal",
         labelToDate: "Sampai Tanggal",
         btnFilterRange: "Tampilkan Rentang Tanggal",
         btnAllTime: "Seluruh Waktu (Awal s.d. Saat Ini)",
         thId: "ID",
         thType: "Jenis",
-        thDir: "Posisi",
+        thDir: "Jurnal Utama",
         thAccount: "Akun",
         thAmount: "Nominal",
         thStatus: "Status",
@@ -674,16 +691,16 @@ const demoUIHTML = `<!DOCTYPE html>
         thTime: "Waktu (UTC)",
         releaseHistoryTitle: "Riwayat Versi & Peningkatan per Rilis (SemVer)",
         btnInspectVersion: "Lihat JSON /v1/version",
-        semverExplanation: "Kaedah SemVer (MAJOR.MINOR.PATCH): MAJOR = perubahan besar/breaking, MINOR = fitur baru kompatibel, PATCH = perbaikan bug/stabilitas. Versi lama tetap ditampilkan agar asal fitur terlihat jelas.",
+        semverExplanation: "Kaedah SemVer (MAJOR.MINOR.PATCH): MAJOR = perubahan besar/breaking, MINOR = fitur baru kompatibel, PATCH = perbaikan bug/stabilitas. Riwayat versi lama tetap ditampilkan.",
         modalYes: "Ya, Lanjutkan",
         modalNo: "Tidak / Batal",
         modalNext: "Lanjut ke Langkah Berikutnya",
         modalFinish: "Selesai",
         confirmTopupTitle: "Konfirmasi Top-Up Saldo",
         confirmTopupBody: function(acc, amt) {
-          return "Apakah Anda yakin ingin melakukan TOP-UP (CREDIT) sebesar " + Number(amt).toLocaleString("id-ID") + " ke akun " + acc + "?";
+          return "Apakah Anda yakin ingin melakukan TOP-UP sebesar " + Number(amt).toLocaleString("id-ID") + " ke akun " + acc + "?";
         },
-        confirmTopupNote: "Transaksi top-up akan menambah saldo akun dan tercatat sebagai CREDIT pada riwayat buku besar.",
+        confirmTopupNote: "Jurnal ganda akan mencatat DEBIT pada " + "akun tujuan" + " dan CREDIT pada akun 3000 (EQUITY_TOPUP) secara seimbang.",
         confirmRiskTitle: "Konfirmasi Preset Risiko Tinggi",
         confirmRiskBody: function(acc, amt) {
           return "Apakah Anda yakin ingin mengatur & menguji nominal risiko tinggi sebesar " + Number(amt).toLocaleString("id-ID") + " pada akun " + acc + "?";
@@ -693,44 +710,47 @@ const demoUIHTML = `<!DOCTYPE html>
           {
             targetId: "sectionTester",
             title: "Langkah 1: Cek Saldo Akun Awal",
-            desc: "Sistem mengecek saldo akun acc-101. Akun baru otomatis mendapat saldo awal 1.000.000.",
+            desc: "Sistem memeriksa saldo akun acc-101. Akun baru otomatis mendapat saldo awal 1.000.000.",
             why: "Penjelasan awam: Seperti mengecek saldo rekening sebelum bertransaksi agar kita tahu dana mencukupi."
           },
           {
             targetId: "sectionTester",
             title: "Langkah 2: Kirim Transfer Valid (COMMITTED)",
-            desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru agar statusnya COMMITTED dan saldo berkurang (DEBIT).",
-            why: "Penjelasan awam: Transaksi normal yang lolos cek risiko akan dicatat ke buku besar sebagai pengeluaran/debit dan mengurangi saldo."
+            desc: "Sistem mengirim transfer 250.000 dengan kunci unik baru sehingga tercatat COMMITTED dan jurnal ganda seimbang.",
+            why: "Penjelasan awam: Transfer sah mencatat kredit pada akun pengirim dan debit pada akun kliring (1000) dengan nilai sama."
           },
           {
             targetId: "sectionTester",
             title: "Langkah 3: Uji Anti-Potong-Ganda (Idempotency)",
-            desc: "Sistem mengirim ulang request dengan kunci yang sama persis. Hasilnya \"duplicate\": true sehingga saldo tidak dipotong lagi.",
-            why: "Penjelasan awam: Jika sinyal internet putus lalu Anda menekan kirim ulang, sistem tidak akan menagih atau memotong saldo dua kali."
+            desc: "Sistem mengirim ulang request dengan kunci yang sama persis. Hasilnya \"duplicate\": true tanpa mencatat jurnal ganda baru.",
+            why: "Penjelasan awam: Jika koneksi terputus lalu klik kirim ulang, pembukuan tidak akan menduplikasi transaksi."
           },
           {
-            targetId: "sectionAudit",
-            title: "Langkah 4: Uji Batas Risiko Tinggi & Audit Buku Besar",
-            desc: "Sistem menguji nominal risiko tinggi (5.000.000) yang ditolak otomatis, lalu memuat riwayat buku besar DEBIT & CREDIT.",
-            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara transaksi sah tercatat rapi di buku besar untuk diaudit."
+            targetId: "sectionTrialBalance",
+            title: "Langkah 4: Uji Batas Risiko Tinggi, Neraca Saldo & Audit",
+            desc: "Sistem menguji nominal risiko tinggi (5.000.000) yang ditolak otomatis, lalu memperbarui Neraca Saldo dan Buku Besar.",
+            why: "Penjelasan awam: Transaksi berisiko tinggi dicegah otomatis, sementara neraca saldo memastikan total debit dan kredit tetap seimbang."
           }
         ],
         summarize: function(status, data, actionType) {
           if (status === 0) return "Koneksi gagal. Pastikan api-gateway, risk-service, dan ledger-service sedang berjalan.";
           if (actionType === "transfer") {
-            if (status === 201) return "Berhasil (201 Created): Transfer COMMITTED (DEBIT) dan saldo akun diperbarui menjadi " + Number(data.balance_after).toLocaleString("id-ID") + ".";
-            if (status === 200 && data && data.duplicate) return "Anti-Ganda Aktif (200 OK): Request duplikat terdeteksi (duplicate: true). Saldo tidak dipotong ulang.";
-            if (status === 422 && data && data.status === "REJECTED") return "Ditolak Aturan Risiko (422): Nominal melebihi batas risiko aman sehingga transaksi diblokir.";
-            if (status === 422 && data && data.status === "INSUFFICIENT_FUNDS") return "Saldo Tidak Cukup (422): Gunakan Top-Up untuk menambah saldo akun.";
+            if (status === 201) return "Berhasil (201 Created): Transfer COMMITTED dengan jurnal ganda seimbang. Saldo akun kini " + Number(data.balance_after).toLocaleString("id-ID") + ".";
+            if (status === 200 && data && data.duplicate) return "Anti-Ganda Aktif (200 OK): Request duplikat terdeteksi (duplicate: true). Jurnal tidak digandakan.";
+            if (status === 422 && data && data.status === "REJECTED") return "Ditolak Aturan Risiko (422): Nominal melebihi batas risiko aman.";
+            if (status === 422 && data && data.status === "INSUFFICIENT_FUNDS") return "Saldo Tidak Cukup (422): Gunakan Top-Up untuk menambah saldo.";
           }
           if (actionType === "balance") {
-            if (status === 200 && data) return "Saldo akun " + data.account_id + " saat ini: " + Number(data.balance).toLocaleString("id-ID") + ".";
+            if (status === 200 && data) return "Saldo akun " + data.account_id + " (" + data.account_name + "): " + Number(data.balance).toLocaleString("id-ID") + ".";
           }
           if (actionType === "topup") {
-            if (status === 200 && data) return "Top-Up CREDIT berhasil! Saldo akun " + data.account_id + " kini " + Number(data.balance).toLocaleString("id-ID") + " dan tercatat di riwayat.";
+            if (status === 200 && data) return "Top-Up berhasil dengan jurnal ganda seimbang! Saldo " + data.account_id + " kini " + Number(data.balance).toLocaleString("id-ID") + ".";
+          }
+          if (actionType === "trial_balance") {
+            if (status === 200 && data) return "Neraca Saldo " + (data.balanced ? "BALANCE (Seimbang)" : "TIDAK BALANCE") + " — Total DEBIT: " + Number(data.total_debit).toLocaleString("id-ID") + " | Total CREDIT: " + Number(data.total_credit).toLocaleString("id-ID") + ".";
           }
           if (actionType === "entries") {
-            if (status === 200 && data) return "Riwayat audit memuat " + data.count + " entri (Total CREDIT: " + Number(data.total_credit).toLocaleString("id-ID") + " | Total DEBIT: " + Number(data.total_debit).toLocaleString("id-ID") + ").";
+            if (status === 200 && data) return "Riwayat audit memuat " + data.count + " entri dengan jurnal berpasangan seimbang.";
           }
           if (actionType === "version") {
             if (status === 200 && data) return "Metadata versi " + data.version + " (" + data.versioning_spec + ") berhasil dimuat.";
@@ -740,19 +760,19 @@ const demoUIHTML = `<!DOCTYPE html>
       },
       en: {
         appTitle: "PulseLedger",
-        appSubtitle: "Go microservices system for risk evaluation, debit/credit bookkeeping, and idempotent ledger recording",
+        appSubtitle: "Go microservices system with balanced double-entry bookkeeping (DEBIT = CREDIT), risk checks, and idempotency",
         versionLabel: "Active Release",
         tutorialSectionTitle: "Interactive Step-by-Step Walkthrough (Beginner-Friendly)",
-        tutorialIntro: "Run step by step or click \"Run Full Walkthrough (Auto)\" to auto-scroll to each area and open a focused plain-language dialog for every step.",
+        tutorialIntro: "Run step by step or click \"Run Full Walkthrough (Auto)\" to auto-scroll and open focused plain-language dialogs.",
         btnRunStep: "Run This Step",
         btnAutoWalkthrough: "Run Full Walkthrough (Auto)",
         btnPrevStep: "Previous",
         btnNextStep: "Next",
-        walkthroughIdle: "Ready. Click \"Run Full Walkthrough (Auto)\" for a guided run with auto-scroll and focused dialog explanations.",
+        walkthroughIdle: "Ready. Click \"Run Full Walkthrough (Auto)\" for a guided run with auto-scroll and focused dialogs.",
         walkthroughRunning: function(idx, total, title) {
           return "Auto walkthrough (" + idx + "/" + total + "): " + title;
         },
-        walkthroughDone: "Walkthrough finished! Balance check, COMMITTED transfer, idempotency replay, and risk rejection have all been demonstrated.",
+        walkthroughDone: "Walkthrough finished! Double-entry journals and Trial Balance are verified.",
         testerTitle: "Transfer, Balance, Top-Up & Risk Threshold Panel",
         labelIdemKey: "Idempotency Key (Deduplication Key)",
         labelAccountId: "Account ID",
@@ -766,15 +786,24 @@ const demoUIHTML = `<!DOCTYPE html>
         plainResultDefault: "A plain-language summary of the result will appear here after you run an action.",
         labelHttpStatus: "HTTP Status:",
         labelReqId: "Request ID:",
-        auditTitle: "Ledger Audit Book (DEBIT & CREDIT)",
-        auditDesc: "Records top-ups (CREDIT / inflow) and transfers (DEBIT / outflow). Filter by date range or click \"All Time\" from inception to now.",
+        tbTitle: "Trial Balance (Double-Entry Verification)",
+        tbDesc: "Verifies that every journal entry is balanced (Total DEBIT = Total CREDIT, Variance = 0) across clearing (1000) and top-up equity (3000) accounts.",
+        btnRefreshTB: "Refresh Trial Balance",
+        thTbAcc: "Account ID",
+        thTbName: "Account Name",
+        thTbNormal: "Normal Side",
+        thTbDebit: "Total DEBIT",
+        thTbCredit: "Total CREDIT",
+        thTbBal: "Balance",
+        auditTitle: "Ledger Audit Book (Balanced DEBIT & CREDIT)",
+        auditDesc: "Records top-ups and transfers with balanced double-entry journals. Filter by date range or \"All Time\" from inception to now.",
         labelFromDate: "From Date",
         labelToDate: "To Date",
         btnFilterRange: "Apply Date Range",
         btnAllTime: "All Time (Inception to Now)",
         thId: "ID",
         thType: "Type",
-        thDir: "Side",
+        thDir: "Primary Leg",
         thAccount: "Account",
         thAmount: "Amount",
         thStatus: "Status",
@@ -782,21 +811,21 @@ const demoUIHTML = `<!DOCTYPE html>
         thTime: "Time (UTC)",
         releaseHistoryTitle: "Release History & Changes per Version (SemVer)",
         btnInspectVersion: "View /v1/version JSON",
-        semverExplanation: "SemVer rule (MAJOR.MINOR.PATCH): MAJOR = breaking change, MINOR = backward-compatible feature, PATCH = bug fix or stability improvement. Older versions remain visible so feature history stays clear.",
+        semverExplanation: "SemVer rule (MAJOR.MINOR.PATCH): MAJOR = breaking change, MINOR = backward-compatible feature, PATCH = bug fix or stability improvement. Older releases stay visible.",
         modalYes: "Yes, Proceed",
         modalNo: "No / Cancel",
         modalNext: "Next Step",
         modalFinish: "Finish",
         confirmTopupTitle: "Confirm Balance Top-Up",
         confirmTopupBody: function(acc, amt) {
-          return "Are you sure you want to TOP-UP (CREDIT) " + Number(amt).toLocaleString("en-US") + " to account " + acc + "?";
+          return "Are you sure you want to TOP-UP " + Number(amt).toLocaleString("en-US") + " to account " + acc + "?";
         },
-        confirmTopupNote: "Top-up adds account balance and is recorded as a CREDIT entry in the ledger audit log.",
+        confirmTopupNote: "Double-entry booking posts DEBIT to the target account and CREDIT to account 3000 (EQUITY_TOPUP) with equal amount.",
         confirmRiskTitle: "Confirm High-Risk Preset",
         confirmRiskBody: function(acc, amt) {
           return "Are you sure you want to apply & test high-risk amount " + Number(amt).toLocaleString("en-US") + " on account " + acc + "?";
         },
-        confirmRiskNote: "Amounts above the safe threshold (1,000,000) are automatically rejected by risk-service (422 REJECTED).",
+        confirmRiskNote: "Amounts above safe threshold (1,000,000) are rejected automatically by risk-service (422 REJECTED).",
         steps: [
           {
             targetId: "sectionTester",
@@ -807,38 +836,41 @@ const demoUIHTML = `<!DOCTYPE html>
           {
             targetId: "sectionTester",
             title: "Step 2: Send Valid Transfer (COMMITTED)",
-            desc: "Sends a 250,000 transfer with a fresh unique key so it commits (COMMITTED) and debits the balance (DEBIT).",
-            why: "Plain-language explanation: A valid transfer passing risk checks is recorded as DEBIT and reduces account balance."
+            desc: "Sends a 250,000 transfer with a fresh unique key so it commits (COMMITTED) with a balanced double-entry journal.",
+            why: "Plain-language explanation: A valid transfer credits the source account and debits clearing account 1000 by the exact same amount."
           },
           {
             targetId: "sectionTester",
             title: "Step 3: Test Idempotency (Duplicate Guard)",
-            desc: "Replays the exact same request key. The response shows \"duplicate\": true without debiting balance again.",
-            why: "Plain-language explanation: If your connection drops and you retry, the system prevents double-charging your balance."
+            desc: "Replays the exact same request key. The response shows \"duplicate\": true without creating a duplicate journal.",
+            why: "Plain-language explanation: If your connection drops and you retry, the system prevents double-posting."
           },
           {
-            targetId: "sectionAudit",
-            title: "Step 4: Test High-Risk Rejection & Audit Ledger",
-            desc: "Tests a high-risk amount (5,000,000) that gets rejected, then loads the DEBIT & CREDIT ledger audit table.",
-            why: "Plain-language explanation: High-risk transfers are blocked automatically, while valid entries stay in the audit ledger."
+            targetId: "sectionTrialBalance",
+            title: "Step 4: Test High-Risk Rejection, Trial Balance & Audit",
+            desc: "Tests a high-risk amount (5,000,000) that gets rejected, then refreshes Trial Balance and Ledger Audit.",
+            why: "Plain-language explanation: High-risk transfers are blocked automatically, while Trial Balance confirms debits equal credits."
           }
         ],
         summarize: function(status, data, actionType) {
           if (status === 0) return "Network error. Ensure api-gateway, risk-service, and ledger-service are running.";
           if (actionType === "transfer") {
-            if (status === 201) return "Created (201): Transfer COMMITTED (DEBIT). Updated balance: " + Number(data.balance_after).toLocaleString("en-US") + ".";
-            if (status === 200 && data && data.duplicate) return "Idempotent Replay (200 OK): Duplicate detected (duplicate: true). Balance was not debited again.";
+            if (status === 201) return "Created (201): Transfer COMMITTED with balanced double-entry journal. Balance: " + Number(data.balance_after).toLocaleString("en-US") + ".";
+            if (status === 200 && data && data.duplicate) return "Idempotent Replay (200 OK): Duplicate detected (duplicate: true). No duplicate journal created.";
             if (status === 422 && data && data.status === "REJECTED") return "Rejected by Risk Policy (422): Amount exceeds safe threshold.";
             if (status === 422 && data && data.status === "INSUFFICIENT_FUNDS") return "Insufficient Funds (422): Top up balance first.";
           }
           if (actionType === "balance") {
-            if (status === 200 && data) return "Current balance for " + data.account_id + ": " + Number(data.balance).toLocaleString("en-US") + ".";
+            if (status === 200 && data) return "Balance for " + data.account_id + " (" + data.account_name + "): " + Number(data.balance).toLocaleString("en-US") + ".";
           }
           if (actionType === "topup") {
-            if (status === 200 && data) return "Top-Up CREDIT succeeded! Balance for " + data.account_id + " is now " + Number(data.balance).toLocaleString("en-US") + ".";
+            if (status === 200 && data) return "Top-Up succeeded with balanced double-entry journal! Balance for " + data.account_id + ": " + Number(data.balance).toLocaleString("en-US") + ".";
+          }
+          if (actionType === "trial_balance") {
+            if (status === 200 && data) return "Trial Balance " + (data.balanced ? "BALANCED" : "UNBALANCED") + " — Total DEBIT: " + Number(data.total_debit).toLocaleString("en-US") + " | Total CREDIT: " + Number(data.total_credit).toLocaleString("en-US") + ".";
           }
           if (actionType === "entries") {
-            if (status === 200 && data) return "Audit log loaded " + data.count + " entries (Total CREDIT: " + Number(data.total_credit).toLocaleString("en-US") + " | Total DEBIT: " + Number(data.total_debit).toLocaleString("en-US") + ").";
+            if (status === 200 && data) return "Audit log loaded " + data.count + " balanced entries.";
           }
           if (actionType === "version") {
             if (status === 200 && data) return "Loaded release metadata for " + data.version + " (" + data.versioning_spec + ").";
@@ -851,6 +883,7 @@ const demoUIHTML = `<!DOCTYPE html>
     let currentLang = "id";
     let currentStepIndex = 0;
     let cachedVersionPayload = null;
+    let cachedTBPayload = null;
     let isBusy = false;
     let idempotencyReplayKey = "tx-idem-demo-001";
 
@@ -935,11 +968,12 @@ const demoUIHTML = `<!DOCTYPE html>
       applyStaticTranslations();
       renderTutorialStep();
       renderReleases();
+      if (cachedTBPayload) renderTrialBalance(cachedTBPayload);
     }
 
     function applyStaticTranslations() {
       const tr = t();
-      document.title = tr.appTitle + " — v0.4.0";
+      document.title = tr.appTitle + " — v0.5.0";
       document.getElementById("appTitle").textContent = tr.appTitle;
       document.getElementById("appSubtitle").textContent = tr.appSubtitle;
       document.getElementById("versionLabel").textContent = tr.versionLabel;
@@ -964,6 +998,16 @@ const demoUIHTML = `<!DOCTYPE html>
 
       document.getElementById("labelHttpStatus").textContent = tr.labelHttpStatus;
       document.getElementById("labelReqId").textContent = tr.labelReqId;
+
+      document.getElementById("tbTitle").textContent = tr.tbTitle;
+      document.getElementById("tbDesc").textContent = tr.tbDesc;
+      document.getElementById("btnRefreshTB").textContent = tr.btnRefreshTB;
+      document.getElementById("thTbAcc").textContent = tr.thTbAcc;
+      document.getElementById("thTbName").textContent = tr.thTbName;
+      document.getElementById("thTbNormal").textContent = tr.thTbNormal;
+      document.getElementById("thTbDebit").textContent = tr.thTbDebit;
+      document.getElementById("thTbCredit").textContent = tr.thTbCredit;
+      document.getElementById("thTbBal").textContent = tr.thTbBal;
 
       document.getElementById("auditTitle").textContent = tr.auditTitle;
       document.getElementById("auditDesc").textContent = tr.auditDesc;
@@ -1028,6 +1072,7 @@ const demoUIHTML = `<!DOCTYPE html>
         document.getElementById("accountId").value = "acc-101";
         document.getElementById("amount").value = riskVal;
         await sendTransfer();
+        await loadTrialBalance();
         await loadLedgerEntries(true);
       }
     }
@@ -1165,6 +1210,7 @@ const demoUIHTML = `<!DOCTYPE html>
         });
         const text = await res.text();
         renderResponse(res.status, res.statusText, "account-topup", text, "topup");
+        await loadTrialBalance();
         await loadLedgerEntries(true);
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "topup");
@@ -1188,10 +1234,62 @@ const demoUIHTML = `<!DOCTYPE html>
         const text = await res.text();
         renderResponse(res.status, res.statusText, reqId, text, "transfer");
         if (res.status === 201) {
+          await loadTrialBalance();
           await loadLedgerEntries(true);
         }
       } catch (err) {
         renderResponse(0, "Network Error", "-", String(err), "transfer");
+      }
+    }
+
+    function renderTrialBalance(data) {
+      const badge = document.getElementById("tbBadge");
+      const totals = document.getElementById("tbTotals");
+      const tbody = document.getElementById("tbTableBody");
+      tbody.innerHTML = "";
+
+      const locale = currentLang === "en" ? "en-US" : "id-ID";
+      const isBal = Boolean(data.balanced);
+
+      badge.textContent = isBal
+        ? (currentLang === "en" ? "BALANCED (Variance: 0)" : "BALANCE (Selisih: 0)")
+        : (currentLang === "en" ? "UNBALANCED" : "TIDAK BALANCE");
+      badge.className = isBal ? "badge ok" : "badge";
+
+      totals.innerHTML =
+        '<div class="audit-pill">' + (currentLang === "en" ? "Total DEBIT: " : "Total DEBIT: ") + '<strong class="dir-debit">' + Number(data.total_debit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Total CREDIT: " : "Total CREDIT: ") + '<strong class="dir-credit">' + Number(data.total_credit || 0).toLocaleString(locale) + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Variance: " : "Selisih: ") + '<strong>' + Number(data.variance || 0).toLocaleString(locale) + '</strong></div>';
+
+      (data.accounts || []).forEach(function(acc) {
+        const tr = document.createElement("tr");
+        [
+          acc.account_id,
+          acc.account_name,
+          acc.normal_side,
+          Number(acc.total_debit || 0).toLocaleString(locale),
+          Number(acc.total_credit || 0).toLocaleString(locale),
+          Number(acc.balance || 0).toLocaleString(locale)
+        ].forEach(function(val) {
+          const td = document.createElement("td");
+          td.textContent = val;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function loadTrialBalance() {
+      try {
+        const res = await fetch("/v1/trial-balance");
+        const text = await res.text();
+        const parsed = JSON.parse(text);
+        if (res.status === 200) {
+          cachedTBPayload = parsed;
+          renderTrialBalance(parsed);
+        }
+      } catch (err) {
+        renderResponse(0, "Network Error", "-", String(err), "trial_balance");
       }
     }
 
@@ -1203,12 +1301,10 @@ const demoUIHTML = `<!DOCTYPE html>
       const locale = currentLang === "en" ? "en-US" : "id-ID";
       const creditFmt = Number(data.total_credit || 0).toLocaleString(locale);
       const debitFmt = Number(data.total_debit || 0).toLocaleString(locale);
-      const netFmt = Number(data.net_flow || 0).toLocaleString(locale);
 
       totalsEl.innerHTML =
-        '<div class="audit-pill">' + (currentLang === "en" ? "Total CREDIT (Inflow): " : "Total CREDIT (Masuk): ") + '<strong class="dir-credit">' + creditFmt + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Total DEBIT (Outflow): " : "Total DEBIT (Keluar): ") + '<strong class="dir-debit">' + debitFmt + '</strong></div>' +
-        '<div class="audit-pill">' + (currentLang === "en" ? "Net Flow: " : "Selisih Bersih: ") + '<strong>' + netFmt + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Balanced Journal DEBIT: " : "Jurnal DEBIT Seimbang: ") + '<strong class="dir-debit">' + debitFmt + '</strong></div>' +
+        '<div class="audit-pill">' + (currentLang === "en" ? "Balanced Journal CREDIT: " : "Jurnal CREDIT Seimbang: ") + '<strong class="dir-credit">' + creditFmt + '</strong></div>' +
         '<div class="audit-pill">' + (currentLang === "en" ? "Entries: " : "Jumlah Entri: ") + '<strong>' + (data.count || 0) + '</strong></div>';
 
       (data.entries || []).forEach(function(row) {
@@ -1326,6 +1422,7 @@ const demoUIHTML = `<!DOCTYPE html>
     applyStaticTranslations();
     renderTutorialStep();
     loadVersionInfo();
+    loadTrialBalance();
     loadLedgerEntries(true);
   </script>
 </body>
@@ -1365,6 +1462,27 @@ func main() {
 			LatestRelease:  releases[0],
 			Releases:       releases,
 		})
+	})
+
+	mux.HandleFunc("GET /v1/trial-balance", func(w http.ResponseWriter, r *http.Request) {
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, ledgerURL+"/v1/trial-balance", nil)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed creating upstream request"})
+			return
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			logger.Error("trial balance lookup failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "ledger service unavailable"})
+			return
+		}
+		defer resp.Body.Close()
+
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(resp.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf.Bytes())
 	})
 
 	mux.HandleFunc("GET /v1/accounts/{account_id}", func(w http.ResponseWriter, r *http.Request) {
